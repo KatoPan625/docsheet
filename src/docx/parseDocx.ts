@@ -1,0 +1,276 @@
+import JSZip from 'jszip'
+
+export type Table = string[][]
+export interface Section {
+  title: string
+  tables: Table[]
+}
+
+// "I. Hình sự", "II - Hành chính", "1. Dân sự"
+const ROMAN = /^\s*([IVXLC]+)\s*[.)\-:–]\s*\S/
+const ARABIC = /^\s*(\d{1,2})\s*[.)\-:–]\s*\S/
+
+const kids = (el: Element, name?: string) =>
+  Array.from(el.childNodes).filter(
+    (n): n is Element => n.nodeType === 1 && (!name || (n as Element).localName === name),
+  )
+const child = (el: Element | undefined, name: string) => (el ? kids(el, name)[0] : undefined)
+const attr = (el: Element | undefined, name: string) =>
+  el?.getAttribute('w:' + name) ?? el?.getAttribute(name) ?? null
+
+/** Text of a paragraph/cell: w:t joined, w:br → newline, paragraphs → newline. */
+function textOf(el: Element): string {
+  let out = ''
+  const walk = (n: Element) => {
+    for (const c of kids(n)) {
+      const ln = c.localName
+      if (ln === 't') out += c.textContent ?? ''
+      else if (ln === 'tab') out += ' '
+      else if (ln === 'br' || ln === 'cr') out += '\n'
+      else if (ln === 'delText' || ln === 'instrText') continue
+      else {
+        walk(c)
+        if (ln === 'p') out += '\n'
+      }
+    }
+  }
+  walk(el)
+  return out
+    .split('\n')
+    .map((s) => s.replace(/[ \t ]+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n')
+}
+
+interface HeadingInfo {
+  level: number // 1 = top (roman / Heading1), 2 = arabic / Heading2
+  title: string
+}
+
+function headingOf(p: Element, text: string): HeadingInfo | null {
+  if (!text || text.length > 150 || text.includes('\n')) return null
+  const pPr = child(p, 'pPr')
+  const style = (attr(child(pPr, 'pStyle'), 'val') ?? '').toLowerCase()
+  const hm = style.match(/heading\s*(\d)|^(\d)$/) // "Heading1", custom "1"
+  if (hm) return { level: Number(hm[1] ?? hm[2]), title: text }
+  if (style === 'title') return null
+  if (ROMAN.test(text)) return { level: 1, title: text }
+  const runs = Array.from(p.getElementsByTagName('w:r'))
+  const textRuns = runs.filter((r) => (r.textContent ?? '').trim())
+  const bold =
+    textRuns.length > 0 &&
+    textRuns.every((r) => {
+      const b = child(child(r, 'rPr'), 'b')
+      return b && attr(b, 'val') !== '0' && attr(b, 'val') !== 'false'
+    })
+  // shortcut: bold set only via paragraph style (styles.xml) is not detected; refine with real samples
+  if (bold && ARABIC.test(text)) return { level: 2, title: text }
+  if (bold && child(pPr, 'numPr')) return { level: 2, title: text } // Word auto-numbering
+  return null
+}
+
+/**
+ * Table → grid. gridSpan fills extra cells with "". vMerge continue copies the cell above in data rows,
+ * but stays "" in the header block (a 2-line merged header must not repeat its titles).
+ */
+function parseTable(tbl: Element): { rows: Table; spanRows: Set<number> } {
+  const rows: Table = []
+  const spanRows = new Set<number>() // rows that are a single cell spanning the whole table
+  const gridCols = kids(child(tbl, 'tblGrid') ?? tbl, 'gridCol').length
+  let inData = false // passed the first row numbered "1", "2"... in column 1
+  for (const tr of kids(tbl, 'tr')) {
+    const row: string[] = []
+    let own = false // row has at least one cell that is not a vertical-merge continuation
+    const cells = kids(tr, 'tc').concat(
+      // cells wrapped in content controls
+      kids(tr, 'sdt').flatMap((s) => kids(child(s, 'sdtContent') ?? s, 'tc')),
+    )
+    // gridBefore: leading empty grid columns
+    const before = Number(attr(child(child(tr, 'trPr'), 'gridBefore'), 'val') ?? 0)
+    for (let i = 0; i < before; i++) row.push('')
+    for (const tc of cells) {
+      const tcPr = child(tc, 'tcPr')
+      const span = Number(attr(child(tcPr, 'gridSpan'), 'val') ?? 1) || 1
+      const vm = child(tcPr, 'vMerge')
+      const col = row.length
+      let text = textOf(tc)
+      if (vm && attr(vm, 'val') !== 'restart') text = inData ? (rows[rows.length - 1]?.[col] ?? '') : ''
+      else own = true
+      row.push(text)
+      for (let i = 1; i < span; i++) row.push('')
+    }
+    inData ||= /^\d+\.?$/.test(row[0] ?? '')
+    if (rows.length && (!own || (!inData && row.every((c) => !c)))) continue
+    if (cells.length === 1 && Math.max(gridCols, row.length) > 1 && row[0]) spanRows.add(rows.length)
+    rows.push(row)
+  }
+  const width = Math.max(0, ...rows.map((r) => r.length))
+  for (const r of rows) while (r.length < width) r.push('')
+  return { rows, spanRows }
+}
+
+const isSectionRow = (text: string) =>
+  ROMAN.test(text) ||
+  ARABIC.test(text) ||
+  (/\p{L}/u.test(text) && text === text.toLocaleUpperCase('vi') && text.length <= 80)
+
+/** Parse document.xml into sections. A table belongs to the nearest heading above it. */
+export function parseDocumentXml(xml: string): Section[] {
+  // drop the <?xml …?> declaration: some generators write version='1.0' (single quotes) which not every parser accepts
+  const doc = new DOMParser().parseFromString(xml.replace(/^﻿?\s*<\?xml[^>]*\?>/, ''), 'application/xml')
+  const body = doc.getElementsByTagName('w:body')[0]
+  if (!body) throw new Error('File Word không hợp lệ (không có w:body)')
+
+  // flatten body, unwrapping content controls (w:sdt)
+  const blocks: Element[] = []
+  const flat = (el: Element) => {
+    for (const c of kids(el)) {
+      if (c.localName === 'sdt') flat(child(c, 'sdtContent') ?? c)
+      else if (c.localName === 'p' || c.localName === 'tbl') blocks.push(c)
+    }
+  }
+  flat(body)
+
+  type Item =
+    | { kind: 'h'; h: HeadingInfo }
+    | { kind: 'p'; text: string }
+    | { kind: 't'; rows: Table; spanRows: Set<number> }
+  const items: Item[] = blocks.map((b) => {
+    if (b.localName === 'tbl') return { kind: 't', ...parseTable(b) }
+    const text = textOf(b)
+    const h = headingOf(b, text)
+    return h ? { kind: 'h', h } : { kind: 'p', text }
+  })
+
+  const sections: (Section & { level: number })[] = []
+  let current: Section | null = null
+  let lastPara = ''
+  const hasHeadings = items.some((i) => i.kind === 'h')
+  const open = (title: string, level = 0) => {
+    sections.push({ title, tables: [], level })
+    current = sections[sections.length - 1]
+  }
+  const addTable = (t: Table) => {
+    const prev = current?.tables.at(-1)
+    // table split across pages: no header, first cell is a row number, same width → continue previous
+    if (prev && t.length && /^\d+\.?$/.test(t[0][0]) && t[0].length === prev[0].length) {
+      prev.push(...t)
+      return
+    }
+    // a real data table has a header plus at least one row; 1-row tables are letterheads/signatures
+    if (t.length < 2) return
+    if (!current) {
+      if (hasHeadings) return // tables above the first heading: letterhead (cơ quan / quốc hiệu)
+      open(lastPara.length <= 120 ? lastPara : '')
+    }
+    current!.tables.push(t)
+  }
+
+  for (const it of items) {
+    if (it.kind === 'h') {
+      open(it.h.title, it.h.level)
+      continue
+    }
+    if (it.kind === 'p') {
+      if (it.text) lastPara = it.text
+      continue
+    }
+    // table: split at full-width section rows ("I. HÌNH SỰ" merged row)
+    const breaks = [...it.spanRows].filter((r) => isSectionRow(it.rows[r][0]))
+    if (!breaks.length) {
+      addTable(it.rows)
+      continue
+    }
+    const header = it.rows.slice(0, breaks[0])
+    // header rows above the first section row are repeated in each piece
+    breaks.forEach((b, i) => {
+      const end = breaks[i + 1] ?? it.rows.length
+      open(it.rows[b][0])
+      addTable([...header, ...it.rows.slice(b + 1, end)])
+    })
+  }
+
+  // Headings without tables are dropped, except siblings of table headings
+  // ("Danh sách hồ sơ tạm đình chỉ …: Không có.") so every report yields the same sheets.
+  const lead = (t: string) => t.replace(/^[^\p{L}\d]+/u, '').split(/\s+/).slice(0, 2).join(' ').toLowerCase()
+  const owners = sections.filter((s) => s.tables.length)
+  const result: Section[] = sections
+    .filter((s) => s.tables.length || owners.some((o) => o.level === s.level && lead(o.title) === lead(s.title)))
+    .map(({ title, tables }) => ({ title, tables }))
+  result.forEach((s, i) => (s.title = s.title.replace(/[\s:]+$/, '') || `Mục ${i + 1}`))
+  return result
+}
+
+export async function parseDocx(data: ArrayBuffer | Uint8Array): Promise<Section[]> {
+  const zip = await JSZip.loadAsync(data)
+  const xml = await zip.file('word/document.xml')?.async('string')
+  if (!xml) throw new Error('Không đọc được nội dung Word (chỉ hỗ trợ .docx)')
+  return parseDocumentXml(xml)
+}
+
+// "I. ", "1. ", multi-level "1.1. " / "2.2) "
+const NUM_PREFIX = /^\s*(?:([IVXLC]+|\d{1,2})\s*[.)\-:–]\s*)+/
+
+/**
+ * Sheet names "1. …", "2. …" without the title's own numbering. Excel (maxLen 31): illegal chars removed and,
+ * if a name is too long, the leading words shared by every title ("Danh sách hồ sơ …") are dropped, then it is
+ * cut at a word boundary without a dangling number/preposition. Google (maxLen 100) keeps the full title. Unique.
+ */
+export function sheetNames(titles: string[], maxLen = 31): string[] {
+  const excel = maxLen <= 31
+  const clean = titles.map((t) => {
+    const n = t.replace(NUM_PREFIX, '').replace(/[\s:]+$/, '')
+    return (excel ? n.replace(/[\\/?*[\]:]/g, ' ') : n).replace(/\s+/g, ' ').trim().replace(/^'+|'+$/g, '')
+  })
+  let words = clean.map((t) => t.split(' '))
+  if (words.length > 1 && clean.some((t, i) => `${i + 1}. ${t}`.length > maxLen)) {
+    let head = 0
+    while (words.every((w) => w.length > head + 1 && w[head] === words[0][head])) head++
+    words = words.map((w) => w.slice(head))
+  }
+  const used = new Set<string>()
+  return words.map((w, i) => {
+    let rest = w.join(' ')
+    rest = rest.charAt(0).toLocaleUpperCase('vi') + rest.slice(1)
+    let name = `${i + 1}. ${rest}`.trim()
+    if (name.length > maxLen) {
+      const parts = name.split(' ')
+      while (parts.length > 2 && parts.join(' ').length > maxLen) parts.pop()
+      while (parts.length > 2 && /^(\d+|trước|sau|từ|đến|ngày|và|của|theo)$/i.test(parts.at(-1)!)) parts.pop()
+      name = parts.join(' ').slice(0, maxLen).trim()
+    }
+    for (let k = 2; used.has(name.toLowerCase()); k++) name = name.slice(0, maxLen - 4) + ` (${k})`
+    used.add(name.toLowerCase())
+    return name
+  })
+}
+
+export interface ReportInfo {
+  judge?: string // "Họ và tên Thẩm phán: …" (several judges joined by "; ")
+  unit?: string // "Đơn vị (1): …"
+}
+
+const titleCase = (s: string) =>
+  s === s.toLocaleUpperCase('vi') ? s.toLocaleLowerCase('vi').replace(/(^|\s)\p{L}/gu, (c) => c.toLocaleUpperCase('vi')) : s
+
+/** Read the report header line "Họ và tên Thẩm phán: X   Đơn vị (1): Y". */
+export function reportInfo(xml: string): ReportInfo {
+  const doc = new DOMParser().parseFromString(xml.replace(/^﻿?\s*<\?xml[^>]*\?>/, ''), 'application/xml')
+  for (const p of Array.from(doc.getElementsByTagName('w:p'))) {
+    const text = textOf(p).replace(/\s+/g, ' ')
+    const m = text.match(/Họ và tên Thẩm phán\s*:\s*(.*?)\s*(?:[.,;]?\s*Đơn vị[^:]*:\s*(.*))?$/i)
+    if (!m) continue
+    const judge = m[1].replace(/[\s.,;:]+$/, '')
+    const unit = m[2]?.replace(/[\s.]+$/, '')
+    return { judge: judge ? titleCase(judge) : undefined, unit: unit || undefined }
+  }
+  return {}
+}
+
+/** .docx → sections + report header info. */
+export async function parseDocxFile(data: ArrayBuffer | Uint8Array): Promise<{ sections: Section[]; info: ReportInfo }> {
+  const zip = await JSZip.loadAsync(data)
+  const xml = await zip.file('word/document.xml')?.async('string')
+  if (!xml) throw new Error('Không đọc được nội dung Word (chỉ hỗ trợ .docx)')
+  return { sections: parseDocumentXml(xml), info: reportInfo(xml) }
+}

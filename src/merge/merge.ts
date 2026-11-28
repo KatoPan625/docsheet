@@ -1,0 +1,92 @@
+import type { ReportInfo, Section, Table } from '../docx/parseDocx'
+
+export interface SourceFile {
+  name: string
+  sections: Section[]
+  info?: ReportInfo
+}
+
+/** One case row with where it came from. */
+export interface Row {
+  cells: string[]
+  file: string // file name without extension
+  info: ReportInfo
+}
+
+/** All rows of one section title across files. */
+export interface Group {
+  title: string
+  header: Table // padded to the group width
+  rows: Row[]
+}
+
+const isNum = (s: string) => /^\d+\.?$/.test(s.trim())
+const norm = (s: string) => s.normalize('NFC').replace(/\s+/g, ' ').trim().toLocaleLowerCase('vi')
+
+/** "Danh sách … 15/12/2026: Không có." and "2. Danh sách … 15/12/2026" → same key. */
+export const sectionKey = (title: string) =>
+  norm(title)
+    .replace(/^(?:([ivxlc]+|\d{1,2})\s*[.)\-:–]\s*)+/, '')
+    .replace(/[\s:.,;-]*không có[\s.]*$/, '')
+    .replace(/[\s:.]+$/, '')
+
+/** Rows before the first numbered row are the header (1 or 2 lines). */
+function splitTable(t: Table): { header: Table; data: Table } {
+  let i = t.findIndex((r) => isNum(r[0] ?? ''))
+  if (i < 0) i = Math.min(1, t.length) // no numbered rows: first row is the header
+  return { header: t.slice(0, i), data: t.slice(i) }
+}
+
+/** Same-titled sections of many files → one group each; header from the first file that has one. */
+export function groupFiles(files: SourceFile[]): { groups: Group[]; warnings: string[] } {
+  const groups = new Map<string, { title: string; header: Table | null; rows: Row[] }>()
+  const warnings: string[] = []
+
+  for (const f of files) {
+    const file = f.name.replace(/\.[^.]+$/, '').trim()
+    for (const s of f.sections) {
+      const key = sectionKey(s.title)
+      let g = groups.get(key)
+      if (!g) {
+        g = { title: s.title.replace(/[\s:.,;-]*không có[\s.]*$/i, ''), header: null, rows: [] }
+        groups.set(key, g)
+      }
+      for (const t of s.tables) {
+        const { header, data } = splitTable(t)
+        if (!g.header && header.length) g.header = header
+        else if (g.header && header.length && norm(header[0].join('|')) !== norm(g.header[0].join('|')))
+          warnings.push(`${f.name}: cột của mục "${g.title}" khác file đầu tiên — kiểm tra lại sheet gộp`)
+        for (const r of data) {
+          // template placeholder ("0", or only STT / only the judge's name filled): not a case
+          if (r.slice(1).filter((c) => c.trim()).length < 2) continue
+          g.rows.push({ cells: r, file, info: f.info ?? {} })
+        }
+      }
+    }
+  }
+
+  return {
+    warnings,
+    groups: [...groups.values()].map((g) => {
+      const width = Math.max(g.header?.[0]?.length ?? 0, ...g.rows.map((r) => r.cells.length))
+      const pad = (r: string[]) => [...r, ...Array(Math.max(0, width - r.length)).fill('')]
+      return {
+        title: g.title,
+        header: (g.header ?? [Array(width).fill('')]).map(pad),
+        rows: g.rows.map((r) => ({ ...r, cells: pad(r.cells) })),
+      }
+    }),
+  }
+}
+
+/** Group → one table, STT renumbered 1..n. A group with no cases keeps its header. */
+export function groupToSection(g: Group): Section {
+  const sttCol = norm(g.header[0]?.[0] ?? '') === 'stt'
+  const rows = g.rows.map((r, i) => (sttCol ? [String(i + 1), ...r.cells.slice(1)] : r.cells))
+  return { title: g.title, tables: [[...g.header, ...rows]] }
+}
+
+export function mergeFiles(files: SourceFile[]): { sections: Section[]; warnings: string[]; groups: Group[] } {
+  const { groups, warnings } = groupFiles(files)
+  return { sections: groups.map(groupToSection), warnings, groups }
+}

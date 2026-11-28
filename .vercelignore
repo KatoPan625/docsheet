@@ -1,0 +1,8 @@
+# real documents (personal data) and local secrets must never be uploaded
+samples
+.env
+.env.*
+!.env.example
+node_modules
+dist
+.claude

@@ -1,0 +1,179 @@
+import { sheetNames } from '../docx/parseDocx'
+import type { Sheet } from '../excel/xlsx'
+import type { Group, Row } from '../merge/merge'
+import { caseTypeCode, detectRoles, type Roles } from './template'
+
+export interface Facts {
+  judge: string // report header judge, else first line of the THẨM PHÁN cell, else file name
+  unit: string
+  caseType: string // short code (DS, HS…)
+  year: string // year of "Số, ngày thụ lý"
+  caseNo: string
+}
+
+export type SortKey = 'original' | 'year' | 'judge' | 'type'
+
+export interface View {
+  judges: string[] // empty = all
+  caseTypes: string[]
+  years: string[]
+  sort: SortKey
+  infoCols: boolean // add "Thẩm phán (theo báo cáo)" + "Đơn vị" columns
+}
+
+export interface Issue {
+  level: 'error' | 'warn'
+  sheet: string
+  stt: string
+  column: string
+  msg: string
+}
+
+export interface Report {
+  sheets: Sheet[]
+  issues: Issue[]
+  shown: number
+  total: number
+  options: { judges: string[]; caseTypes: string[]; years: string[] }
+}
+
+const collator = new Intl.Collator('vi')
+const NO_VALUE = '(trống)'
+/** unique, Vietnamese order, "(trống)" last */
+const sortVals = (xs: string[]) => [...new Set(xs.map((x) => x || NO_VALUE))].sort((a, b) => (a === NO_VALUE ? 1 : b === NO_VALUE ? -1 : collator.compare(a, b)))
+
+export function factsOf(r: Row, roles: Roles): Facts {
+  const cell = (i: number) => (i >= 0 ? (r.cells[i] ?? '').trim() : '')
+  const caseNo = cell(roles.caseNo)
+  const year =
+    caseNo.match(/^\s*\d+\s*\/\s*(\d{4})\b/)?.[1] ?? // 123/2026/TLST-DS
+    caseNo.match(/\b\d{1,2}\/\d{1,2}\/(\d{4})\b/)?.[1] ?? // 45 ngày 10/6/2020
+    ''
+  const tableJudge = cell(roles.judge).split('\n')[0].trim()
+  // a report signed by several judges ("A; B"): the row's own THẨM PHÁN cell says who handles the case
+  const several = (r.info.judge ?? '').split(/\s*[;,]\s*/).filter(Boolean).length > 1
+  return {
+    judge: (several ? tableJudge || r.info.judge : r.info.judge || tableJudge) || r.file,
+    unit: r.info.unit ?? '',
+    caseType: caseTypeCode(cell(roles.caseType)),
+    year,
+    caseNo,
+  }
+}
+
+/** dd/mm/yyyy that does not exist (31/02/2026, 15/13/2026) or an implausible year. */
+export function badDates(text: string): string[] {
+  const out: string[] = []
+  for (const m of text.matchAll(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g)) {
+    const [d, mo, y] = [+m[1], +m[2], +m[3]]
+    const dt = new Date(y, mo - 1, d)
+    if (y < 1990 || y > 2100 || dt.getMonth() !== mo - 1 || dt.getDate() !== d) out.push(m[0])
+  }
+  return out
+}
+
+const caseKey = (s: string) =>
+  s.normalize('NFC').toLocaleLowerCase('vi').replace(/ngày/g, '').replace(/[\s.,:;–-]+/g, '')
+
+const sortValue = (f: Facts, k: SortKey) => (k === 'year' ? f.year || '9999' : k === 'judge' ? f.judge : f.caseType)
+
+export function buildReport(groups: Group[], view: View): Report {
+  const prepared = groups.map((g) => {
+    const roles = detectRoles(g.header)
+    return { g, roles, rows: g.rows.map((r) => ({ r, f: factsOf(r, roles) })) }
+  })
+  const all = prepared.flatMap((p) => p.rows.map((x) => x.f))
+  const options = { judges: sortVals(all.map((f) => f.judge)), caseTypes: sortVals(all.map((f) => f.caseType)), years: sortVals(all.map((f) => f.year)) }
+
+  const keep = (sel: string[], v: string) => !sel.length || sel.includes(v || NO_VALUE)
+  const shownGroups = prepared.map((p) => {
+    const rows = p.rows.filter(({ f }) => keep(view.judges, f.judge) && keep(view.caseTypes, f.caseType) && keep(view.years, f.year))
+    if (view.sort !== 'original') rows.sort((a, b) => collator.compare(sortValue(a.f, view.sort), sortValue(b.f, view.sort))) // stable
+    return { ...p, rows }
+  })
+
+  const titles = groups.map((g) => g.title)
+  const names = sheetNames(titles)
+  const longNames = sheetNames(titles, 100)
+  const issues: Issue[] = []
+  const seen = new Map<string, { sheet: Sheet; row: number; col: number; where: string }[]>()
+
+  const sheets: Sheet[] = shownGroups.map(({ g, roles, rows }, gi) => {
+    const header = g.header.map((h, i) => (view.infoCols ? [...h, i === 0 ? 'Thẩm phán (theo báo cáo)' : '', i === 0 ? 'Đơn vị' : ''] : h))
+    const sttCol = (g.header[0]?.[0] ?? '').trim().toLocaleLowerCase('vi') === 'stt'
+    const data = rows.map(({ r, f }, i) => {
+      const cells = sttCol ? [String(i + 1), ...r.cells.slice(1)] : [...r.cells]
+      return view.infoCols ? [...cells, r.info.judge ?? '', f.unit] : cells
+    })
+    const first = 2 + header.length // title, blank, header lines
+    const sheet: Sheet = {
+      name: names[gi],
+      longName: longNames[gi],
+      rows: [[g.title], [], ...header, ...data],
+      headerRows: header.map((_, i) => 2 + i),
+      hasTitle: true,
+      marks: [],
+    }
+    const colName = (c: number) => header.map((h) => h[c] ?? '').join(' ').replace(/\s+/g, ' ').trim() || `Cột ${c + 1}`
+    const mark = (row: number, col: number, level: Issue['level'], msg: string) => {
+      sheet.marks!.push({ row, col, level, msg })
+      issues.push({ level, sheet: sheet.name, stt: sheet.rows[row][0] ?? '', column: colName(col), msg })
+    }
+
+    rows.forEach(({ r, f }, i) => {
+      const row = first + i
+      if (roles.caseNo >= 0 && !f.caseNo) mark(row, roles.caseNo, 'error', 'Thiếu số, ngày thụ lý')
+      if (roles.judge >= 0 && !(r.cells[roles.judge] ?? '').trim())
+        r.info.judge
+          ? mark(row, roles.judge, 'warn', `Ô thẩm phán trống (theo báo cáo: ${r.info.judge})`)
+          : mark(row, roles.judge, 'error', 'Thiếu tên thẩm phán')
+      r.cells.forEach((text, c) => {
+        const bad = badDates(text)
+        if (bad.length) mark(row, c, 'error', `Ngày không hợp lệ: ${bad.join(', ')}`)
+      })
+      if (f.caseNo) {
+        const k = caseKey(f.caseNo)
+        seen.set(k, [...(seen.get(k) ?? []), { sheet, row, col: roles.caseNo, where: `${sheet.name}, STT ${sheet.rows[row][0]} (${r.file})` }])
+      }
+    })
+    return sheet
+  })
+
+  for (const occ of seen.values()) {
+    if (occ.length < 2) continue
+    for (const o of occ) {
+      const others = occ.filter((x) => x !== o).map((x) => x.where)
+      o.sheet.marks!.push({ row: o.row, col: o.col, level: 'error', msg: `Trùng số thụ lý với: ${others.join('; ')}` })
+      issues.push({ level: 'error', sheet: o.sheet.name, stt: o.sheet.rows[o.row][0] ?? '', column: 'Số, ngày thụ lý', msg: `Trùng với: ${others.join('; ')}` })
+    }
+  }
+
+  const shownFacts = shownGroups.map((p) => p.rows.map((x) => x.f))
+  sheets.push(statsSheet(names, shownFacts))
+  return { sheets, issues, shown: shownFacts.flat().length, total: all.length, options }
+}
+
+/** "Thống kê": cases per judge × section and per case type × section, with totals. */
+export function statsSheet(sectionNames: string[], factsBySection: Facts[][]): Sheet {
+  const rows: string[][] = [['Thống kê số hồ sơ'], []]
+  const headerRows: number[] = []
+  const table = (label: string, key: (f: Facts) => string) => {
+    const values = sortVals(factsBySection.flat().map(key))
+    headerRows.push(rows.length)
+    rows.push([label, ...sectionNames, 'Tổng'])
+    const totals = sectionNames.map(() => 0)
+    for (const v of values) {
+      const counts = factsBySection.map((fs) => fs.filter((f) => (key(f) || NO_VALUE) === v).length)
+      counts.forEach((n, i) => (totals[i] += n))
+      rows.push([v, ...counts.map(String), String(counts.reduce((a, b) => a + b, 0))])
+    }
+    headerRows.push(rows.length)
+    rows.push(['Tổng cộng', ...totals.map(String), String(totals.reduce((a, b) => a + b, 0))])
+    rows.push([])
+  }
+  table('Thẩm phán', (f) => f.judge)
+  table('Loại án', (f) => f.caseType)
+  table('Năm thụ lý', (f) => f.year)
+  return { name: 'Thống kê', rows, headerRows, hasTitle: true, numeric: true }
+}
+

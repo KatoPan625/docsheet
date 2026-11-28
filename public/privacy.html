@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chính sách bảo mật — DocSheet</title>
+    <style>
+      body { font-family: 'Segoe UI', system-ui, sans-serif; line-height: 1.6; max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; color: #1c2430; background: #fff; }
+      h1 { font-size: 1.6rem; }
+      h2 { font-size: 1.15rem; margin-top: 28px; }
+      a { color: #1f6feb; }
+    </style>
+  </head>
+  <body>
+    <h1>Chính sách bảo mật</h1>
+    <p>Áp dụng cho website <b>DocSheet</b> (công cụ chuyển bảng trong file Word sang Excel / Google Sheet và so sánh danh sách). Cập nhật: 28/11/2026.</p>
+
+    <h2>1. Xử lý file</h2>
+    <p>File Word (.docx) và Excel (.xlsx) bạn chọn được đọc và xử lý <b>ngay trong trình duyệt của bạn</b>. Website không tải file lên máy chủ, không lưu và không gửi nội dung file cho bên thứ ba.</p>
+
+    <h2>2. Dữ liệu Google</h2>
+    <p>Chỉ khi bạn bấm <b>"Đẩy lên Google Sheet"</b>, website mới yêu cầu đăng nhập Google với quyền <code>https://www.googleapis.com/auth/drive.file</code>. Quyền này chỉ cho phép website tạo và ghi vào <b>những file do chính website tạo ra</b> trong Google Drive của bạn; website không xem, đọc hay sửa bất kỳ file nào khác.</p>
+    <ul>
+      <li>Dữ liệu được gửi thẳng từ trình duyệt của bạn tới Google Sheets API để tạo bảng tính mới trong Drive của bạn.</li>
+      <li>Mã truy cập (access token) chỉ nằm trong bộ nhớ trang web khi đang mở và mất khi đóng trang; website không lưu, không gửi đi nơi khác.</li>
+      <li>Website không dùng dữ liệu Google để quảng cáo, không bán hay chia sẻ cho bên thứ ba.</li>
+      <li>Việc sử dụng dữ liệu nhận từ Google API tuân theo <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, bao gồm các yêu cầu Limited Use.</li>
+    </ul>
+
+    <h2>3. Thu hồi quyền</h2>
+    <p>Bạn có thể thu hồi quyền của website bất cứ lúc nào tại <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. Các bảng tính đã tạo vẫn thuộc Drive của bạn; bạn có thể xóa như file bình thường.</p>
+
+    <h2>4. Cookie và theo dõi</h2>
+    <p>Website không dùng cookie quảng cáo hay công cụ theo dõi người dùng.</p>
+
+    <h2>5. Liên hệ</h2>
+    <p>Mọi câu hỏi về chính sách này, vui lòng liên hệ qua email hỗ trợ hiển thị trên màn hình đăng nhập Google của ứng dụng.</p>
+
+    <p><a href="/">← Về trang chính</a></p>
+  </body>
+</html>
