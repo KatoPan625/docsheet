@@ -1,0 +1,794 @@
+import {
+  ARABIC,
+  ROMAN,
+  buildSections,
+  reportInfoFromLines,
+  type Item,
+  type ReportInfo,
+  type Section,
+  type Table,
+} from '../docx/parseDocx'
+
+export interface TextBox {
+  str: string
+  x: number
+  y: number
+  w: number
+  h: number
+  bold: boolean
+  para?: number
+  trailingSpace?: boolean
+  pageEndBreakAfter?: boolean
+}
+
+export interface HLine {
+  y: number
+  x1: number
+  x2: number
+}
+
+export interface VLine {
+  x: number
+  y1: number
+  y2: number
+}
+
+export interface PageLayout {
+  width: number
+  height: number
+  items: TextBox[]
+  hLines: HLine[]
+  vLines: VLine[]
+}
+
+const TOL = 2.5
+const MIN_SEG = 4
+
+function clusterCoords(values: number[], tol = TOL): number[] {
+  if (!values.length) return []
+  const sorted = [...values].sort((a, b) => a - b)
+  const out: number[] = []
+  let sum = sorted[0]
+  let count = 1
+  let anchor = sorted[0]
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i] - anchor <= tol) {
+      sum += sorted[i]
+      count++
+    } else {
+      out.push(sum / count)
+      anchor = sorted[i]
+      sum = sorted[i]
+      count = 1
+    }
+  }
+  out.push(sum / count)
+  return out
+}
+
+function mergeH(lines: HLine[], tol = TOL): HLine[] {
+  const norm = lines
+    .map((l) => ({ y: l.y, x1: Math.min(l.x1, l.x2), x2: Math.max(l.x1, l.x2) }))
+    .filter((l) => l.x2 - l.x1 >= MIN_SEG)
+    .sort((a, b) => a.y - b.y || a.x1 - b.x1)
+  if (!norm.length) return []
+
+  const groups: HLine[][] = []
+  for (const l of norm) {
+    const g = groups.at(-1)
+    if (g && Math.abs(l.y - g[0].y) <= tol) g.push(l)
+    else groups.push([l])
+  }
+
+  const out: HLine[] = []
+  for (const g of groups) {
+    const y = g.reduce((s, l) => s + l.y, 0) / g.length
+    g.sort((a, b) => a.x1 - b.x1)
+    let cur = { y, x1: g[0].x1, x2: g[0].x2 }
+    for (let i = 1; i < g.length; i++) {
+      if (g[i].x1 <= cur.x2 + tol) cur.x2 = Math.max(cur.x2, g[i].x2)
+      else {
+        out.push(cur)
+        cur = { y, x1: g[i].x1, x2: g[i].x2 }
+      }
+    }
+    out.push(cur)
+  }
+  return out
+}
+
+function mergeV(lines: VLine[], tol = TOL): VLine[] {
+  const norm = lines
+    .map((l) => ({ x: l.x, y1: Math.min(l.y1, l.y2), y2: Math.max(l.y1, l.y2) }))
+    .filter((l) => l.y2 - l.y1 >= MIN_SEG)
+    .sort((a, b) => a.x - b.x || a.y1 - b.y1)
+  if (!norm.length) return []
+
+  const groups: VLine[][] = []
+  for (const l of norm) {
+    const g = groups.at(-1)
+    if (g && Math.abs(l.x - g[0].x) <= tol) g.push(l)
+    else groups.push([l])
+  }
+
+  const out: VLine[] = []
+  for (const g of groups) {
+    const x = g.reduce((s, l) => s + l.x, 0) / g.length
+    g.sort((a, b) => a.y1 - b.y1)
+    let cur = { x, y1: g[0].y1, y2: g[0].y2 }
+    for (let i = 1; i < g.length; i++) {
+      if (g[i].y1 <= cur.y2 + tol) cur.y2 = Math.max(cur.y2, g[i].y2)
+      else {
+        out.push(cur)
+        cur = { x, y1: g[i].y1, y2: g[i].y2 }
+      }
+    }
+    out.push(cur)
+  }
+  return out
+}
+
+function intersects(h: HLine, v: VLine, tol = TOL): boolean {
+  return v.x >= h.x1 - tol && v.x <= h.x2 + tol && h.y >= v.y1 - tol && h.y <= v.y2 + tol
+}
+
+interface LineMetric {
+  text: string
+  left: number
+  right: number
+  avgH: number
+  firstWordW: number
+  para?: number
+  trailingSpace: boolean
+  pageEndBreakAfter: boolean
+}
+
+interface CellMetric {
+  cellLeft: number
+  cellRight: number
+  pad: number
+  first: LineMetric
+  last: LineMetric
+}
+
+interface TableCandidate {
+  top: number
+  bottom: number
+  left: number
+  right: number
+  rows: Table
+  spanRows: Set<number>
+  headerCount: number
+  rowMetrics: (CellMetric | undefined)[][]
+}
+
+function weightedLen(s: string): number {
+  let w = 0
+  for (let i = 0; i < s.length; i++) w += /\s/.test(s[i]) ? 0.5 : 1
+  return w || 1
+}
+
+function firstTokenWidth(line: TextBox[]): number {
+  let started = false
+  let startX = 0
+  let endX = 0
+  let prev: TextBox | null = null
+  for (const box of line) {
+    const s = box.str
+    if (!started) {
+      const m = s.match(/^(\s*)(\S+)/)
+      if (!m) continue
+      started = true
+      const leadW = m[1].length ? weightedLen(m[1]) : 0
+      const tokW = weightedLen(m[2])
+      const totalW = weightedLen(s)
+      startX = box.x + (box.w * leadW) / totalW
+      if (m[1].length + m[2].length < s.length) {
+        return Math.max(0, (box.w * tokW) / totalW)
+      }
+      endX = box.x + box.w
+      prev = box
+    } else {
+      const gap = prev ? box.x - (prev.x + prev.w) : 0
+      const minH = Math.min(prev?.h || 10, box.h || 10)
+      if (/^\s/.test(s) || gap > Math.max(1.0, minH * 0.12)) {
+        return Math.max(0, endX - startX)
+      }
+      const m = s.match(/^(\S+)/)
+      if (!m) return Math.max(0, endX - startX)
+      const tokW = weightedLen(m[1])
+      const totalW = weightedLen(s)
+      if (m[1].length < s.length) {
+        return Math.max(0, box.x + (box.w * tokW) / totalW - startX)
+      }
+      endX = box.x + box.w
+      prev = box
+    }
+  }
+  return Math.max(0, endX - startX)
+}
+
+function isLineWrapped(
+  prev: LineMetric,
+  cur: LineMetric,
+  cellLeft: number,
+  cellRight: number,
+  pad: number,
+): boolean {
+  const innerW = Math.max(0, cellRight - cellLeft - 2 * pad)
+  const leftMargin = prev.left - cellLeft
+  const rightMargin = cellRight - prev.right
+  const isCentered = leftMargin > pad + 2 && Math.abs(leftMargin - rightMargin) <= 4
+  const spaceW = prev.avgH * 0.25
+  const avail = isCentered ? innerW - (prev.right - prev.left) : cellRight - pad - prev.right
+  return avail < cur.firstWordW + spaceW
+}
+
+function joinWrappedPair(prevText: string, prevTrailingSpace: boolean, curText: string): string {
+  const curFirst = curText.split(/\s/)[0] ?? ''
+  if (!prevTrailingSpace) {
+    if (/\S[/-]$/.test(prevText)) return prevText + curText
+    if (
+      !/\s/.test(prevText) &&
+      /[/-]/.test(prevText) &&
+      /^[A-ZĐ0-9/-]+$/.test(prevText) &&
+      /^[A-ZĐ0-9/-]+$/.test(curFirst)
+    ) {
+      return prevText + curText
+    }
+  }
+  return prevText + ' ' + curText
+}
+
+function analyzeCell(boxes: TextBox[], cellLeft?: number, cellRight?: number): { text: string; metric?: CellMetric } {
+  if (!boxes.length) return { text: '' }
+  const sorted = [...boxes].sort((a, b) => a.y + a.h / 2 - (b.y + b.h / 2) || a.x - b.x)
+  const lines: TextBox[][] = []
+  for (const b of sorted) {
+    if (!b.str) continue
+    const cy = b.y + b.h / 2
+    const last = lines.at(-1)
+    if (last) {
+      const avgCy = last.reduce((s, i) => s + i.y + i.h / 2, 0) / last.length
+      const avgH = last.reduce((s, i) => s + i.h, 0) / last.length
+      if (Math.abs(cy - avgCy) <= Math.max(avgH, b.h, 6) * 0.5) {
+        last.push(b)
+        continue
+      }
+    }
+    lines.push([b])
+  }
+
+  const lineInfos: LineMetric[] = []
+  for (const line of lines) {
+    line.sort((a, b) => a.x - b.x)
+    let text = ''
+    let prev: TextBox | null = null
+    let left = Infinity
+    let right = -Infinity
+    let hSum = 0
+    let hCount = 0
+    let para: number | undefined
+    let trailingSpace = false
+    let pageEndBreakAfter = false
+    for (const box of line) {
+      if (!prev) {
+        text = box.str
+      } else {
+        const gap = box.x - (prev.x + prev.w)
+        const minH = Math.min(prev.h || 10, box.h || 10)
+        const hasEdgeSpace = /\s$/.test(text) || /^\s/.test(box.str)
+        if (!hasEdgeSpace && gap > Math.max(1.0, minH * 0.12)) text += ' '
+        text += box.str
+      }
+      if (box.str.trim()) {
+        if (para === undefined && box.para !== undefined) para = box.para
+        trailingSpace = Boolean(box.trailingSpace)
+        pageEndBreakAfter = Boolean(box.pageEndBreakAfter)
+        const trimLead = box.str.length - box.str.trimStart().length
+        const trimTrail = box.str.length - box.str.trimEnd().length
+        const len = box.str.length || 1
+        const bx1 = box.x + (box.w * trimLead) / len
+        const bx2 = box.x + box.w - (box.w * trimTrail) / len
+        if (bx1 < left) left = bx1
+        if (bx2 > right) right = bx2
+        hSum += box.h || 10
+        hCount++
+      }
+      prev = box
+    }
+    const clean = text.replace(/[ \t\u00a0]+/g, ' ').trim()
+    if (clean) {
+      lineInfos.push({
+        text: clean,
+        left,
+        right,
+        avgH: hCount ? hSum / hCount : 10,
+        firstWordW: firstTokenWidth(line),
+        para,
+        trailingSpace: trailingSpace || /\s$/.test(text),
+        pageEndBreakAfter,
+      })
+    }
+  }
+  if (!lineInfos.length) return { text: '' }
+  if (cellLeft === undefined || cellRight === undefined) {
+    return { text: lineInfos.map((l) => l.text).join('\n') }
+  }
+
+  const minLeftMargin = Math.min(...lineInfos.map((l) => Math.max(0, l.left - cellLeft)))
+  const minRightMargin = Math.min(...lineInfos.map((l) => Math.max(0, cellRight - l.right)))
+  const pad = Math.min(5.76, Math.max(2, Math.min(minLeftMargin, minRightMargin)))
+
+  let merged = lineInfos[0].text
+  for (let i = 1; i < lineInfos.length; i++) {
+    const prev = lineInfos[i - 1]
+    const cur = lineInfos[i]
+    const wrapped =
+      prev.para !== undefined && cur.para !== undefined
+        ? prev.para === cur.para
+        : isLineWrapped(prev, cur, cellLeft, cellRight, pad)
+    merged = wrapped ? joinWrappedPair(merged, prev.trailingSpace, cur.text) : `${merged}\n${cur.text}`
+  }
+  return {
+    text: merged,
+    metric: { cellLeft, cellRight, pad, first: lineInfos[0], last: lineInfos[lineInfos.length - 1] },
+  }
+}
+
+function joinTextBoxes(boxes: TextBox[], cellLeft?: number, cellRight?: number): string {
+  return analyzeCell(boxes, cellLeft, cellRight).text
+}
+
+interface CellBox {
+  r0: number
+  r1: number
+  c0: number
+  c1: number
+  items: TextBox[]
+}
+
+function extractTables(page: PageLayout): { tables: TableCandidate[]; usedItems: Set<number> } {
+  const hs = mergeH(page.hLines)
+  const vs = mergeV(page.vLines)
+  const usedItems = new Set<number>()
+  if (!hs.length || !vs.length) return { tables: [], usedItems }
+
+  const hVisited = new Array<boolean>(hs.length).fill(false)
+  const vVisited = new Array<boolean>(vs.length).fill(false)
+  const components: { hs: HLine[]; vs: VLine[] }[] = []
+
+  for (let i = 0; i < hs.length; i++) {
+    if (hVisited[i]) continue
+    const compH: HLine[] = []
+    const compV: VLine[] = []
+    const queue: ({ kind: 'h'; idx: number } | { kind: 'v'; idx: number })[] = [{ kind: 'h', idx: i }]
+    hVisited[i] = true
+    while (queue.length) {
+      const cur = queue.shift()!
+      if (cur.kind === 'h') {
+        const h = hs[cur.idx]
+        compH.push(h)
+        for (let j = 0; j < vs.length; j++) {
+          if (!vVisited[j] && intersects(h, vs[j])) {
+            vVisited[j] = true
+            queue.push({ kind: 'v', idx: j })
+          }
+        }
+      } else {
+        const v = vs[cur.idx]
+        compV.push(v)
+        for (let j = 0; j < hs.length; j++) {
+          if (!hVisited[j] && intersects(hs[j], v)) {
+            hVisited[j] = true
+            queue.push({ kind: 'h', idx: j })
+          }
+        }
+      }
+    }
+    if (compH.length >= 2 && compV.length >= 2) components.push({ hs: compH, vs: compV })
+  }
+
+  const tables: TableCandidate[] = []
+
+  for (const comp of components) {
+    const xs = clusterCoords(comp.vs.map((v) => v.x))
+    const ys = clusterCoords(comp.hs.map((h) => h.y))
+    if (xs.length < 2 || ys.length < 2) continue
+    const left = xs[0]
+    const right = xs[xs.length - 1]
+    const top = ys[0]
+    const bottom = ys[ys.length - 1]
+    if (right - left < 20 || bottom - top < 8) continue
+
+    const R = ys.length - 1
+    const C = xs.length - 1
+
+    const hasVBorder = (r: number, cIdx: number): boolean => {
+      const x = xs[cIdx]
+      const yA = ys[r]
+      const yB = ys[r + 1]
+      const segLen = yB - yA
+      if (segLen <= 0) return false
+      let covered = 0
+      for (const v of comp.vs) {
+        if (Math.abs(v.x - x) > TOL) continue
+        const ov = Math.min(v.y2, yB) - Math.max(v.y1, yA)
+        if (ov > 0) covered += ov
+      }
+      return covered >= segLen * 0.5
+    }
+
+    const hasHBorder = (rIdx: number, c: number): boolean => {
+      const y = ys[rIdx]
+      const xA = xs[c]
+      const xB = xs[c + 1]
+      const segLen = xB - xA
+      if (segLen <= 0) return false
+      let covered = 0
+      for (const h of comp.hs) {
+        if (Math.abs(h.y - y) > TOL) continue
+        const ov = Math.min(h.x2, xB) - Math.max(h.x1, xA)
+        if (ov > 0) covered += ov
+      }
+      return covered >= segLen * 0.5
+    }
+
+    const owner: (CellBox | null)[][] = Array.from({ length: R }, () => new Array<CellBox | null>(C).fill(null))
+    for (let r = 0; r < R; r++) {
+      for (let c = 0; c < C; c++) {
+        if (owner[r][c]) continue
+        let c1 = c + 1
+        while (c1 < C && !hasVBorder(r, c1) && !owner[r][c1]) c1++
+        let r1 = r + 1
+        while (r1 < R) {
+          let openDown = true
+          for (let k = c; k < c1; k++) {
+            if (owner[r1][k] || hasHBorder(r1, k)) {
+              openDown = false
+              break
+            }
+          }
+          if (openDown) {
+            for (let k = c + 1; k < c1; k++) {
+              if (hasVBorder(r1, k)) {
+                openDown = false
+                break
+              }
+            }
+          }
+          if (!openDown) break
+          r1++
+        }
+        const cell: CellBox = { r0: r, r1, c0: c, c1, items: [] }
+        for (let rr = r; rr < r1; rr++) {
+          for (let cc = c; cc < c1; cc++) owner[rr][cc] = cell
+        }
+      }
+    }
+
+    const findIndex = (coords: number[], val: number): number => {
+      if (val < coords[0] - TOL || val > coords[coords.length - 1] + TOL) return -1
+      for (let i = 0; i < coords.length - 1; i++) {
+        if (val <= coords[i + 1] + (i === coords.length - 2 ? TOL : 0)) return i
+      }
+      return coords.length - 2
+    }
+
+    for (let idx = 0; idx < page.items.length; idx++) {
+      if (usedItems.has(idx)) continue
+      const item = page.items[idx]
+      const cx = item.x + item.w / 2
+      const cy = item.y + item.h / 2
+      const r = findIndex(ys, cy)
+      const c = findIndex(xs, cx)
+      if (r >= 0 && c >= 0) {
+        owner[r][c]?.items.push(item)
+        usedItems.add(idx)
+      }
+    }
+
+    const rows: Table = []
+    const rowMetrics: (CellMetric | undefined)[][] = []
+    const spanRows = new Set<number>()
+    let inData = false
+
+    for (let r = 0; r < R; r++) {
+      const row: string[] = []
+      const rMetric: (CellMetric | undefined)[] = []
+      let own = false
+      const rowCells = new Set<CellBox>()
+      for (let c = 0; c < C; c++) {
+        const cell = owner[r][c]!
+        rowCells.add(cell)
+        if (c > cell.c0) {
+          row.push('')
+          rMetric.push(undefined)
+        } else if (r > cell.r0) {
+          row.push(inData ? (rows[rows.length - 1]?.[c] ?? '') : '')
+          rMetric.push(undefined)
+        } else {
+          own = true
+          const res = analyzeCell(cell.items, xs[cell.c0], xs[cell.c1])
+          row.push(res.text)
+          rMetric.push(res.metric)
+        }
+      }
+      inData ||= /^\d+\.?$/.test(row[0] ?? '')
+      if (rows.length && (!own || (!inData && row.every((v) => !v)))) continue
+      if (rowCells.size === 1) {
+        const only = [...rowCells][0]
+        if (only.c0 === 0 && only.c1 === C && C > 1 && row[0]) spanRows.add(rows.length)
+      }
+      rows.push(row)
+      rowMetrics.push(rMetric)
+    }
+
+    if (!rows.length) continue
+    let headerCount = rows.findIndex((r) => /^\d+\.?$/.test(r[0] ?? ''))
+    if (headerCount < 0) headerCount = rows.length > 0 ? 1 : 0
+    tables.push({ top, bottom, left, right, rows, spanRows, headerCount, rowMetrics })
+  }
+
+  tables.sort((a, b) => a.top - b.top || a.left - b.left)
+  return { tables, usedItems }
+}
+
+interface TextLine {
+  y: number
+  text: string
+  bold: boolean
+}
+
+function groupOutsideLines(items: TextBox[], used: Set<number>): TextLine[] {
+  const outside = items.filter((b, i) => !used.has(i) && b.str.trim())
+  if (!outside.length) return []
+  const sorted = [...outside].sort((a, b) => a.y + a.h / 2 - (b.y + b.h / 2) || a.x - b.x)
+  const groups: TextBox[][] = []
+  for (const b of sorted) {
+    const cy = b.y + b.h / 2
+    const last = groups.at(-1)
+    if (last) {
+      const avgCy = last.reduce((s, i) => s + i.y + i.h / 2, 0) / last.length
+      const avgH = last.reduce((s, i) => s + i.h, 0) / last.length
+      if (Math.abs(cy - avgCy) <= Math.max(avgH, b.h, 6) * 0.5) {
+        last.push(b)
+        continue
+      }
+    }
+    groups.push([b])
+  }
+
+  return groups
+    .map((g) => {
+      const text = joinTextBoxes(g).replace(/\n/g, ' ')
+      const nonSpace = g.filter((b) => b.str.trim())
+      const bold = nonSpace.length > 0 && nonSpace.every((b) => b.bold)
+      const y = g.reduce((s, b) => s + b.y + b.h / 2, 0) / g.length
+      return { y, text, bold }
+    })
+    .filter((l) => l.text.length > 0)
+}
+
+function isPageNumber(line: TextLine, pageHeight: number): boolean {
+  const inMargin = line.y < pageHeight * 0.12 || line.y > pageHeight * 0.88
+  if (!inMargin) return false
+  const t = line.text.trim()
+  return (
+    /^\d{1,4}$/.test(t) ||
+    /^[-–—]\s*\d{1,4}\s*[-–—]$/.test(t) ||
+    /^(?:trang|page)\s+\d+(?:\s*(?:\/|trên|of)\s*\d+)?$/i.test(t) ||
+    /^\d{1,4}\s*\/\s*\d{1,4}$/.test(t)
+  )
+}
+
+function removeRepeatedHeaderFooter(pageLines: TextLine[][], pageHeights: number[]): TextLine[][] {
+  if (pageLines.length < 2) {
+    return pageLines.map((lines, idx) => lines.filter((l) => !isPageNumber(l, pageHeights[idx])))
+  }
+  const minPages = pageLines.length >= 3 ? pageLines.length - 1 : 2
+  const entries: { page: number; text: string; y: number }[] = []
+  pageLines.forEach((lines, p) => {
+    for (const l of lines) {
+      if (l.y < pageHeights[p] * 0.15 || l.y > pageHeights[p] * 0.85) {
+        entries.push({ page: p, text: l.text.trim(), y: l.y })
+      }
+    }
+  })
+
+  const repeated = (l: TextLine) => {
+    const t = l.text.trim()
+    const pages = new Set<number>()
+    for (const e of entries) {
+      if (e.text === t && Math.abs(e.y - l.y) <= 3) pages.add(e.page)
+    }
+    return pages.size >= minPages
+  }
+
+  return pageLines.map((lines, idx) =>
+    lines.filter((l) => !isPageNumber(l, pageHeights[idx]) && !repeated(l)),
+  )
+}
+
+const normRow = (r: string[]) => r.map((c) => c.replace(/\s+/g, ' ').trim()).join('|')
+
+function rowsMatch(a: Table, b: Table, count: number): boolean {
+  if (count <= 0 || a.length < count || b.length < count) return false
+  for (let i = 0; i < count; i++) {
+    if (normRow(a[i]) !== normRow(b[i])) return false
+  }
+  return true
+}
+
+function lineToItem(line: TextLine): Item {
+  const { text, bold } = line
+  if (!text || text.length > 150) return { kind: 'p', text }
+  if (ROMAN.test(text)) return { kind: 'h', h: { level: 1, title: text } }
+  if (bold && ARABIC.test(text)) return { kind: 'h', h: { level: 2, title: text } }
+  return { kind: 'p', text }
+}
+
+/** Extract ordered text lines (outside and inside tables) for report header detection. */
+export function extractPageLines(pages: PageLayout[]): string[] {
+  const lines: string[] = []
+  for (const page of pages) {
+    const sorted = [...page.items].filter((b) => b.str.trim()).sort((a, b) => a.y + a.h / 2 - (b.y + b.h / 2) || a.x - b.x)
+    const groups: TextBox[][] = []
+    for (const b of sorted) {
+      const cy = b.y + b.h / 2
+      const last = groups.at(-1)
+      if (last) {
+        const avgCy = last.reduce((s, i) => s + i.y + i.h / 2, 0) / last.length
+        const avgH = last.reduce((s, i) => s + i.h, 0) / last.length
+        if (Math.abs(cy - avgCy) <= Math.max(avgH, b.h, 6) * 0.5) {
+          last.push(b)
+          continue
+        }
+      }
+      groups.push([b])
+    }
+    for (const g of groups) {
+      const t = joinTextBoxes(g).replace(/\n/g, ' ')
+      if (t) lines.push(t)
+    }
+  }
+  return lines
+}
+
+/** Convert extracted PDF page layouts into unified Item stream for buildSections. */
+export function pagesToItems(pages: PageLayout[]): Item[] {
+  const pageTables: TableCandidate[][] = []
+  const rawLines: TextLine[][] = []
+
+  for (const page of pages) {
+    const { tables, usedItems } = extractTables(page)
+    pageTables.push(tables)
+    rawLines.push(groupOutsideLines(page.items, usedItems))
+  }
+
+  const cleanLines = removeRepeatedHeaderFooter(
+    rawLines,
+    pages.map((p) => p.height),
+  )
+
+  type Block =
+    | { kind: 'line'; y: number; line: TextLine }
+    | { kind: 'table'; y: number; table: TableCandidate }
+
+  const rawBlocks: Block[] = []
+  for (let p = 0; p < pages.length; p++) {
+    const blocks: Block[] = [
+      ...cleanLines[p].map((line): Block => ({ kind: 'line', y: line.y, line })),
+      ...pageTables[p].map((table): Block => ({ kind: 'table', y: table.top, table })),
+    ]
+    blocks.sort((a, b) => a.y - b.y)
+    rawBlocks.push(...blocks)
+  }
+
+  const items: Item[] = []
+  let lastTable: {
+    rows: Table
+    spanRows: Set<number>
+    headerCount: number
+    lastRowMetrics: (CellMetric | undefined)[]
+  } | null = null
+
+  for (const blk of rawBlocks) {
+    if (blk.kind === 'line') {
+      const item = lineToItem(blk.line)
+      if (item.kind !== 'p' || item.text) lastTable = null
+      items.push(item)
+      continue
+    }
+
+    const t = blk.table
+    if (
+      lastTable &&
+      lastTable.rows.length > 0 &&
+      t.rows.length > 0 &&
+      lastTable.rows[0].length === t.rows[0].length
+    ) {
+      let startRow = 0
+      if (rowsMatch(lastTable.rows, t.rows, lastTable.headerCount)) {
+        startRow = lastTable.headerCount
+      }
+      const nextRows = t.rows.slice(startRow)
+      if (nextRows.length) {
+        const prevLast = lastTable.rows[lastTable.rows.length - 1]
+        const firstNext = nextRows[0]
+        const isFirstSpan = t.spanRows.has(startRow)
+        const prevIsData = /^\d+\.?$/.test(prevLast[0] ?? '') || lastTable.rows.length > lastTable.headerCount
+        const normCell = (s: string) => s.replace(/\s+/g, ' ').trim()
+        const isNewRowWithoutStt =
+          Boolean(firstNext[1]?.trim() && firstNext[2]?.trim()) ||
+          firstNext.every((v, idx) => !v.trim() || normCell(v) === normCell(prevLast[idx] ?? ''))
+        if (!isFirstSpan && prevIsData && !firstNext[0].trim() && firstNext.some((c) => c.trim()) && !isNewRowWithoutStt) {
+          const nextFirstMetrics = t.rowMetrics[startRow] ?? []
+          for (let c = 1; c < prevLast.length; c++) {
+            const add = firstNext[c]?.trim()
+            if (!add) continue
+            const pm = lastTable.lastRowMetrics[c]
+            const nm = nextFirstMetrics[c]
+            if (prevLast[c] && pm && nm) {
+              const pad = Math.min(pm.pad, nm.pad)
+              const wrapped = pm.last.pageEndBreakAfter
+                ? false
+                : isLineWrapped(pm.last, nm.first, pm.cellLeft, pm.cellRight, pad)
+              prevLast[c] = wrapped ? joinWrappedPair(prevLast[c], pm.last.trailingSpace, add) : `${prevLast[c]}\n${add}`
+              lastTable.lastRowMetrics[c] = { ...pm, last: nm.last }
+            } else {
+              prevLast[c] = prevLast[c] ? `${prevLast[c]}\n${add}` : add
+            }
+          }
+          for (let r = 1; r < nextRows.length; r++) {
+            if (t.spanRows.has(startRow + r)) lastTable.spanRows.add(lastTable.rows.length)
+            lastTable.rows.push(nextRows[r])
+          }
+          if (nextRows.length > 1) lastTable.lastRowMetrics = t.rowMetrics[t.rowMetrics.length - 1] ?? []
+          continue
+        }
+        if (startRow > 0 || /^\d+\.?$/.test(firstNext[0] ?? '') || isFirstSpan) {
+          for (let r = 0; r < nextRows.length; r++) {
+            if (t.spanRows.has(startRow + r)) lastTable.spanRows.add(lastTable.rows.length)
+            lastTable.rows.push(nextRows[r])
+          }
+          lastTable.lastRowMetrics = t.rowMetrics[t.rowMetrics.length - 1] ?? []
+          continue
+        }
+      } else {
+        continue
+      }
+    }
+
+    const entry = { kind: 't' as const, rows: t.rows, spanRows: t.spanRows }
+    items.push(entry)
+    lastTable = {
+      rows: entry.rows,
+      spanRows: entry.spanRows,
+      headerCount: t.headerCount,
+      lastRowMetrics: t.rowMetrics[t.rowMetrics.length - 1] ?? [],
+    }
+  }
+
+  return items
+}
+
+/** Parse PDF page layouts into sections and report header info. */
+export function parsePdfLayout(pages: PageLayout[], fileName?: string): { sections: Section[]; info: ReportInfo } {
+  const hasText = pages.some((p) => p.items.some((i) => i.str.trim().length > 0))
+  if (!hasText) {
+    throw new Error(
+      fileName
+        ? `${fileName}: PDF dạng ảnh scan, chưa hỗ trợ (cần OCR)`
+        : 'PDF dạng ảnh scan, chưa hỗ trợ (cần OCR)',
+    )
+  }
+
+  const sections = buildSections(pagesToItems(pages))
+  if (!sections.some((s) => s.tables.length > 0)) {
+    throw new Error('Không tìm thấy bảng có kẻ khung trong PDF')
+  }
+
+  const info = reportInfoFromLines(extractPageLines(pages.slice(0, 2)))
+  return { sections, info }
+}

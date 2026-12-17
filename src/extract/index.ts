@@ -10,8 +10,9 @@ export interface DocResult {
  * One reader per file extension. A new input format (PDF text layer, OCR of scanned images…)
  * plugs in here by returning the same DocResult; the rest of the app does not change.
  */
-const readers: Record<string, (data: ArrayBuffer) => Promise<DocResult>> = {
+const readers: Record<string, (data: ArrayBuffer, fileName?: string) => Promise<DocResult>> = {
   docx: parseDocxFile,
+  pdf: (d, name) => import('../pdf/parsePdf').then((m) => m.parsePdfFile(d, name)),
   xlsx: async (data) => ({ sections: await readXlsx(data), info: {} }),
 }
 
@@ -25,5 +26,5 @@ export async function readDocument(file: File, allowed: string[] = Object.keys(r
     throw new Error(
       `${file.name}: chỉ hỗ trợ ${acceptOf(allowed)}` + (ext === 'doc' ? ' (file .doc cũ: mở bằng Word → Lưu thành .docx)' : ''),
     )
-  return read(await file.arrayBuffer())
+  return read(await file.arrayBuffer(), file.name)
 }

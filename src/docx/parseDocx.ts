@@ -7,8 +7,8 @@ export interface Section {
 }
 
 // "I. Hình sự", "II - Hành chính", "1. Dân sự"
-const ROMAN = /^\s*([IVXLC]+)\s*[.)\-:–]\s*\S/
-const ARABIC = /^\s*(\d{1,2})\s*[.)\-:–]\s*\S/
+export const ROMAN = /^\s*([IVXLC]+)\s*[.)\-:–]\s*\S/
+export const ARABIC = /^\s*(\d{1,2})\s*[.)\-:–]\s*\S/
 
 const kids = (el: Element, name?: string) =>
   Array.from(el.childNodes).filter(
@@ -42,10 +42,15 @@ function textOf(el: Element): string {
     .join('\n')
 }
 
-interface HeadingInfo {
+export interface HeadingInfo {
   level: number // 1 = top (roman / Heading1), 2 = arabic / Heading2
   title: string
 }
+
+export type Item =
+  | { kind: 'h'; h: HeadingInfo }
+  | { kind: 'p'; text: string }
+  | { kind: 't'; rows: Table; spanRows: Set<number> }
 
 function headingOf(p: Element, text: string): HeadingInfo | null {
   if (!text || text.length > 150 || text.includes('\n')) return null
@@ -131,17 +136,17 @@ export function parseDocumentXml(xml: string): Section[] {
   }
   flat(body)
 
-  type Item =
-    | { kind: 'h'; h: HeadingInfo }
-    | { kind: 'p'; text: string }
-    | { kind: 't'; rows: Table; spanRows: Set<number> }
   const items: Item[] = blocks.map((b) => {
     if (b.localName === 'tbl') return { kind: 't', ...parseTable(b) }
     const text = textOf(b)
     const h = headingOf(b, text)
     return h ? { kind: 'h', h } : { kind: 'p', text }
   })
+  return buildSections(items)
+}
 
+/** Group extracted blocks/items into sections, splitting merged section rows and joining page-split tables. */
+export function buildSections(items: Item[]): Section[] {
   const sections: (Section & { level: number })[] = []
   let current: Section | null = null
   let lastPara = ''
@@ -253,11 +258,10 @@ export interface ReportInfo {
 const titleCase = (s: string) =>
   s === s.toLocaleUpperCase('vi') ? s.toLocaleLowerCase('vi').replace(/(^|\s)\p{L}/gu, (c) => c.toLocaleUpperCase('vi')) : s
 
-/** Read the report header line "Họ và tên Thẩm phán: X   Đơn vị (1): Y". */
-export function reportInfo(xml: string): ReportInfo {
-  const doc = new DOMParser().parseFromString(xml.replace(/^﻿?\s*<\?xml[^>]*\?>/, ''), 'application/xml')
-  for (const p of Array.from(doc.getElementsByTagName('w:p'))) {
-    const text = textOf(p).replace(/\s+/g, ' ')
+/** Extract judge and unit from plain text lines ("Họ và tên Thẩm phán: X   Đơn vị (1): Y"). */
+export function reportInfoFromLines(lines: string[]): ReportInfo {
+  for (const raw of lines) {
+    const text = raw.replace(/\s+/g, ' ').trim()
     const m = text.match(/Họ và tên Thẩm phán\s*:\s*(.*?)\s*(?:[.,;]?\s*Đơn vị[^:]*:\s*(.*))?$/i)
     if (!m) continue
     const judge = m[1].replace(/[\s.,;:]+$/, '')
@@ -265,6 +269,12 @@ export function reportInfo(xml: string): ReportInfo {
     return { judge: judge ? titleCase(judge) : undefined, unit: unit || undefined }
   }
   return {}
+}
+
+/** Read the report header line "Họ và tên Thẩm phán: X   Đơn vị (1): Y". */
+export function reportInfo(xml: string): ReportInfo {
+  const doc = new DOMParser().parseFromString(xml.replace(/^﻿?\s*<\?xml[^>]*\?>/, ''), 'application/xml')
+  return reportInfoFromLines(Array.from(doc.getElementsByTagName('w:p')).map((p) => textOf(p)))
 }
 
 /** .docx → sections + report header info. */

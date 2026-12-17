@@ -265,7 +265,7 @@ function ConvertTab() {
     const out = await Promise.all(
       list.map(async (f): Promise<Converted> => {
         try {
-          const { sections, info } = await readDocument(f, ['docx'])
+          const { sections, info } = await readDocument(f, ['docx', 'pdf'])
           if (!sections.length) return { name: f.name, sections, info, sheets: [], error: 'Không tìm thấy bảng nào' }
           return { name: f.name, sections, info, sheets: sectionsToSheets(sections) }
         } catch (e) {
@@ -279,10 +279,10 @@ function ConvertTab() {
   return (
     <>
       <DropZone
-        accept={acceptOf(['docx'])}
+        accept={acceptOf(['docx', 'pdf'])}
         multiple
         onFiles={add}
-        label="Kéo thả file Word (.docx) vào đây hoặc bấm để chọn — có thể chọn nhiều file"
+        label="Kéo thả file Word (.docx) hoặc PDF vào đây hoặc bấm để chọn — có thể chọn nhiều file"
       />
       {ok.length > 0 && <ReportPanel files={ok} onClear={() => setFiles([])} />}
       {files.length > 1 && <h3 className="subhead">Từng file riêng</h3>}
@@ -344,7 +344,7 @@ function SidePicker({ label, side, setSide }: { label: string; side: SideState; 
   return (
     <div className="side">
       <h3>{label}</h3>
-      <DropZone accept=".docx,.xlsx" onFiles={load} label={side.fileName || 'Chọn file .docx hoặc .xlsx'} />
+      <DropZone accept=".docx,.pdf,.xlsx" onFiles={load} label={side.fileName || 'Chọn file .docx, .pdf hoặc .xlsx'} />
       {side.error && <p className="error">{side.error}</p>}
       {side.tables.length > 0 && (
         <>
