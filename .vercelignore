@@ -6,3 +6,6 @@ samples
 node_modules
 dist
 .claude
+scripts
+CLAUDE-TASK.md
+ANTIGRAVITY-REPORT.md
