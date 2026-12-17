@@ -33,14 +33,25 @@ export interface Roles {
 }
 
 const norm = (s: string) => s.normalize('NFC').replace(/\s+/g, ' ').trim().toLocaleLowerCase('vi')
+const fold = (s: string) =>
+  norm(s)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
 
 /** Find role columns from the header lines (a 2-line header is read top + bottom). */
 export function detectRoles(header: string[][], t: Template = COURT_REPORT): Roles {
   const width = Math.max(0, ...header.map((r) => r.length))
   const cols = Array.from({ length: width }, (_, c) => norm(header.map((r) => r[c] ?? '').join(' ')))
+  const foldedCols = cols.map(fold)
   const find = (keys: string[]) => {
     for (const k of keys) {
       const i = cols.findIndex((c) => c.includes(k))
+      if (i >= 0) return i
+    }
+    for (const k of keys) {
+      const fk = fold(k)
+      const i = foldedCols.findIndex((c) => c.includes(fk))
       if (i >= 0) return i
     }
     return -1

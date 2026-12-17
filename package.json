@@ -11,11 +11,13 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@tesseract.js-data/vie": "^1.0.0",
     "exceljs": "^4.4.0",
     "jszip": "^3.10.2",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

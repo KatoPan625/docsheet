@@ -1,5 +1,8 @@
 import type { ReportInfo, Section } from '../docx/parseDocx'
+import type { OcrSummary, ReadOptions, ReadProgress } from '../extract'
 import { parsePdfLayout, type HLine, type PageLayout, type TextBox, type VLine } from './layout'
+import { normalizeOcrCellText } from './ocrImage'
+import type { OcrPageContext, OcrPageResult, OcrRenderablePage } from './ocrPdf'
 
 type Matrix = [number, number, number, number, number, number]
 
@@ -39,7 +42,7 @@ interface PdfjsTextItemLike {
   fontName?: string
 }
 
-interface PdfjsPageLike {
+interface PdfjsPageLike extends OcrRenderablePage {
   getViewport: (opts: { scale: number }) => { width: number; height: number; transform: number[] }
   getOperatorList: () => Promise<{ fnArray: number[]; argsArray: unknown[] }>
   getStructTree?: () => Promise<PdfjsStructNodeLike | null>
@@ -463,12 +466,33 @@ function extractLinesFromOpList(
   return { hLines, vLines }
 }
 
+export type OcrPageFn = (page: OcrRenderablePage, ctx: OcrPageContext) => Promise<OcrPageResult>
+
+export interface ParsePdfOptions extends ReadOptions {
+  ocrPage?: OcrPageFn
+}
+
+function hasImageOps(fnArray: number[], OPS: Record<string, number>): boolean {
+  const imageOps = [
+    OPS.paintImageXObject,
+    OPS.paintInlineImageXObject,
+    OPS.paintImageMaskXObject,
+    OPS.paintImageXObjectRepeat,
+  ].filter((v): v is number => typeof v === 'number')
+  if (!imageOps.length) return false
+  for (let i = 0; i < fnArray.length; i++) {
+    if (imageOps.includes(fnArray[i])) return true
+  }
+  return false
+}
+
 /** Parse PDF bytes using a provided pdfjs-dist module (browser or legacy Node build). */
 export async function parsePdfWithLib(
   data: ArrayBuffer | Uint8Array,
   pdfjs: PdfjsLibLike,
   fileName?: string,
-): Promise<{ sections: Section[]; info: ReportInfo }> {
+  opts?: ParsePdfOptions,
+): Promise<{ sections: Section[]; info: ReportInfo; ocr?: OcrSummary }> {
   const bytes = data instanceof Uint8Array ? new Uint8Array(data) : new Uint8Array(data)
   let task: PdfjsLoadingTaskLike | null = null
   let pdf: PdfjsDocumentLike | null = null
@@ -492,6 +516,10 @@ export async function parsePdfWithLib(
     }
 
     const pages: PageLayout[] = []
+    let pagesOcred = 0
+    let confSum = 0
+    let confCount = 0
+
     for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
       const page = await pdf.getPage(pageNum)
       try {
@@ -514,6 +542,7 @@ export async function parsePdfWithLib(
 
         const items: TextBox[] = []
         const mcStack: Array<string | undefined> = []
+        let nonWsChars = 0
         for (const raw of textContent.items) {
           if (raw.type === 'beginMarkedContentProps' || raw.type === 'beginMarkedContent') {
             mcStack.push(typeof raw.id === 'string' ? raw.id : undefined)
@@ -524,6 +553,7 @@ export async function parsePdfWithLib(
             continue
           }
           if (typeof raw.str !== 'string' || !raw.transform) continue
+          nonWsChars += raw.str.replace(/\s+/g, '').length
           const m = mulMatrix(baseTransform, raw.transform as Matrix)
           const h = Math.hypot(m[2], m[3]) || raw.height || 10
           const w = Math.abs(raw.width ?? 0)
@@ -565,28 +595,81 @@ export async function parsePdfWithLib(
           items.push({ str: raw.str, x, y, w, h, bold, para, trailingSpace, pageEndBreakAfter })
         }
 
-        pages.push({ width: viewport.width, height: viewport.height, items, hLines, vLines })
+        if (nonWsChars < 10 && hasImageOps(opList.fnArray, pdfjs.OPS) && opts?.ocrPage) {
+          const ocrRes = await opts.ocrPage(page, {
+            pageNum,
+            totalPages: pdf.numPages,
+            fileName: fileName ?? 'PDF',
+            onProgress: opts.onProgress,
+          })
+          pages.push(ocrRes.layout)
+          pagesOcred++
+          confSum += ocrRes.confSum
+          confCount += ocrRes.confCount
+        } else {
+          pages.push({ width: viewport.width, height: viewport.height, items, hLines, vLines })
+        }
       } finally {
         page.cleanup?.()
       }
     }
 
-    return parsePdfLayout(pages, fileName)
+    if (pagesOcred > 0 && !pages.some((p) => p.items.some((i) => i.str.trim().length > 0))) {
+      throw new Error(
+        `${fileName ? `${fileName}: ` : ''}Không nhận dạng được chữ nào từ PDF ảnh scan (ảnh quá mờ hoặc trang trắng)`,
+      )
+    }
+
+    opts?.onProgress?.({
+      fileName: fileName ?? 'PDF',
+      stage: 'parsing',
+      detail: 'Đang dựng bảng…',
+    } satisfies ReadProgress)
+
+    const parsed = parsePdfLayout(pages, fileName)
+    if (pagesOcred > 0) {
+      for (const s of parsed.sections) {
+        s.title = normalizeOcrCellText(s.title)
+        for (const t of s.tables) {
+          for (let r = 0; r < t.length; r++) {
+            for (let c = 0; c < t[r].length; c++) {
+              t[r][c] = normalizeOcrCellText(t[r][c])
+            }
+          }
+        }
+      }
+    }
+    return {
+      ...parsed,
+      ...(pagesOcred > 0
+        ? {
+            ocr: {
+              pagesOcred,
+              avgConfidence: confCount ? Math.round(confSum / confCount) : 0,
+            },
+          }
+        : {}),
+    }
   } finally {
     await pdf?.cleanup?.()
     await (pdf?.destroy?.() ?? task?.destroy?.())
   }
 }
 
-/** Browser entrypoint: dynamically imports pdfjs-dist and bundled worker. */
+/** Browser entrypoint: dynamically imports pdfjs-dist and bundled worker; lazy-loads OCR only for scanned pages. */
 export async function parsePdfFile(
   data: ArrayBuffer | Uint8Array,
   fileName?: string,
-): Promise<{ sections: Section[]; info: ReportInfo }> {
+  opts?: ReadOptions,
+): Promise<{ sections: Section[]; info: ReportInfo; ocr?: OcrSummary }> {
   const [pdfjs, workerMod] = await Promise.all([
     import('pdfjs-dist'),
     import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
   ])
   pdfjs.GlobalWorkerOptions.workerSrc = workerMod.default
-  return parsePdfWithLib(data, pdfjs as unknown as PdfjsLibLike, fileName)
+  const ocrPage: OcrPageFn = async (page, ctx) => {
+    const mod = await import('./ocrPdf')
+    return mod.ocrPdfPage(page, ctx)
+  }
+  return parsePdfWithLib(data, pdfjs as unknown as PdfjsLibLike, fileName, { ...opts, ocrPage })
 }

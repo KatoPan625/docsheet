@@ -5,7 +5,7 @@ import { sectionsToSheets, sheetsToXlsx, type Mark, type Sheet } from './excel/x
 import { compare, guessHeaderRow, type CompareResult } from './compare/compare'
 import { googleConfigured, pushToGoogleSheet } from './google/sheets'
 import { groupFiles } from './merge/merge'
-import { acceptOf, readDocument } from './extract'
+import { acceptOf, readDocument, type OcrSummary, type ReadOptions } from './extract'
 import { buildReport, type SortKey, type View } from './report/report'
 
 const baseName = (f: string) => f.replace(/\.[^.]+$/, '')
@@ -18,7 +18,7 @@ function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
-const readAny = async (f: File) => (await readDocument(f)).sections
+const readAny = async (f: File, opts?: ReadOptions) => (await readDocument(f, undefined, opts)).sections
 
 /** Shared export buttons: download .xlsx / push to a new Google Sheet. */
 function ExportButtons({ title, sheets }: { title: string; sheets: Sheet[] }) {
@@ -127,6 +127,7 @@ interface Converted {
   sections: Section[]
   info: ReportInfo
   sheets: Sheet[]
+  ocr?: OcrSummary
   error?: string
 }
 
@@ -180,6 +181,14 @@ function ReportPanel({ files, onClear }: { files: Converted[]; onClear: () => vo
   const warns = report.issues.length - errors
   const filtered = view.judges.length + view.caseTypes.length + view.years.length > 0
   const title = files.length > 1 ? `Tổng hợp ${files.length} file` : baseName(files[0].name)
+  const ocrFiles = files.filter((f) => f.ocr?.pagesOcred)
+  const totalOcrPages = ocrFiles.reduce((s, f) => s + (f.ocr?.pagesOcred ?? 0), 0)
+  const avgOcrConf = ocrFiles.length
+    ? Math.round(
+        ocrFiles.reduce((s, f) => s + (f.ocr?.avgConfidence ?? 0) * (f.ocr?.pagesOcred ?? 0), 0) /
+          Math.max(1, totalOcrPages),
+      )
+    : 0
   return (
     <section className="card merged">
       <header>
@@ -189,6 +198,11 @@ function ReportPanel({ files, onClear }: { files: Converted[]; onClear: () => vo
         </button>
       </header>
       <p className="muted">Gộp các mục cùng tên vào một sheet, đánh lại STT, thêm sheet "Thống kê".</p>
+      {totalOcrPages > 0 && (
+        <p className="ocr-note">
+          Đã nhận dạng chữ (OCR cục bộ) {totalOcrPages} trang scan (độ tin cậy trung bình ~{avgOcrConf}%). Nên rà soát lại số thụ lý, ngày tháng và dấu tiếng Việt trong bảng hoặc mục Kiểm tra dữ liệu bên dưới.
+        </p>
+      )}
       {warnings.map((w) => (
         <p key={w} className="error">
           ⚠ {w}
@@ -261,29 +275,49 @@ function ReportPanel({ files, onClear }: { files: Converted[]; onClear: () => vo
 
 function ConvertTab() {
   const [files, setFiles] = useState<Converted[]>([])
+  const [progress, setProgress] = useState<Record<string, string>>({})
   const add = async (list: File[]) => {
     const out = await Promise.all(
-      list.map(async (f): Promise<Converted> => {
+      list.map(async (f, idx): Promise<Converted> => {
+        const key = `${f.name}-${idx}`
         try {
-          const { sections, info } = await readDocument(f, ['docx', 'pdf'])
-          if (!sections.length) return { name: f.name, sections, info, sheets: [], error: 'Không tìm thấy bảng nào' }
-          return { name: f.name, sections, info, sheets: sectionsToSheets(sections) }
+          const { sections, info, ocr } = await readDocument(f, ['docx', 'pdf'], {
+            onProgress: (p) => setProgress((prev) => ({ ...prev, [key]: `${f.name}: ${p.detail}` })),
+          })
+          if (!sections.length) return { name: f.name, sections, info, sheets: [], ocr, error: 'Không tìm thấy bảng nào' }
+          return { name: f.name, sections, info, sheets: sectionsToSheets(sections), ocr }
         } catch (e) {
           return { name: f.name, sections: [], info: {}, sheets: [], error: (e as Error).message }
+        } finally {
+          setProgress((prev) => {
+            const next = { ...prev }
+            delete next[key]
+            return next
+          })
         }
       }),
     )
     setFiles((prev) => [...prev, ...out])
   }
   const ok = useMemo(() => files.filter((f) => !f.error), [files])
+  const progressList = Object.values(progress)
   return (
     <>
       <DropZone
         accept={acceptOf(['docx', 'pdf'])}
         multiple
         onFiles={add}
-        label="Kéo thả file Word (.docx) hoặc PDF vào đây hoặc bấm để chọn — có thể chọn nhiều file"
+        label="Kéo thả file Word (.docx) hoặc PDF (kể cả PDF ảnh scan) vào đây hoặc bấm để chọn — có thể chọn nhiều file"
       />
+      {progressList.length > 0 && (
+        <div className="progress">
+          {progressList.map((msg, i) => (
+            <p key={i} className="muted">
+              ⏳ {msg}
+            </p>
+          ))}
+        </div>
+      )}
       {ok.length > 0 && <ReportPanel files={ok} onClear={() => setFiles([])} />}
       {files.length > 1 && <h3 className="subhead">Từng file riêng</h3>}
       {files.map((f, i) =>
@@ -293,6 +327,7 @@ function ConvertTab() {
               <h3>
                 {f.name}
                 {f.info.judge && <small className="muted"> — {f.info.judge}</small>}
+                {f.ocr && <small className="muted"> (OCR · {f.ocr.avgConfidence}%)</small>}
               </h3>
               <button className="link" onClick={() => setFiles(files.filter((_, k) => k !== i))}>
                 Xóa
@@ -326,10 +361,14 @@ interface SideState {
 const emptySide: SideState = { fileName: '', tables: [], tableIdx: 0, headerRow: 1, keyCols: [] }
 
 function SidePicker({ label, side, setSide }: { label: string; side: SideState; setSide: (s: SideState) => void }) {
+  const [loading, setLoading] = useState('')
   const load = async ([f]: File[]) => {
     if (!f) return
+    setLoading(`${f.name}: Đang đọc…`)
     try {
-      const sections = await readAny(f)
+      const sections = await readAny(f, {
+        onProgress: (p) => setLoading(`${f.name}: ${p.detail}`),
+      })
       const tables = sections.flatMap((s) =>
         s.tables.map((t, k) => ({ label: s.tables.length > 1 ? `${s.title} — bảng ${k + 1}` : s.title, table: t })),
       )
@@ -337,6 +376,8 @@ function SidePicker({ label, side, setSide }: { label: string; side: SideState; 
       setSide({ ...emptySide, fileName: f.name, tables, headerRow: guessHeaderRow(tables[0].table) + 1 })
     } catch (e) {
       setSide({ ...emptySide, fileName: f.name, error: (e as Error).message })
+    } finally {
+      setLoading('')
     }
   }
   const table = side.tables[side.tableIdx]?.table ?? []
@@ -345,6 +386,7 @@ function SidePicker({ label, side, setSide }: { label: string; side: SideState; 
     <div className="side">
       <h3>{label}</h3>
       <DropZone accept=".docx,.pdf,.xlsx" onFiles={load} label={side.fileName || 'Chọn file .docx, .pdf hoặc .xlsx'} />
+      {loading && <p className="muted progress">⏳ {loading}</p>}
       {side.error && <p className="error">{side.error}</p>}
       {side.tables.length > 0 && (
         <>
@@ -489,7 +531,7 @@ export default function App() {
   return (
     <main>
       <h1>DocSheet</h1>
-      <p>Gom bảng từ file Word sang Excel / Google Sheet, gộp nhiều báo cáo, so sánh danh sách.</p>
+      <p>Gom bảng từ file Word (.docx) hoặc PDF (kể cả PDF ảnh scan) sang Excel / Google Sheet, gộp nhiều báo cáo, so sánh danh sách.</p>
       <p className="muted">File được xử lý ngay trong trình duyệt, không tải lên máy chủ. Chỉ khi bấm "Đẩy lên Google Sheet" dữ liệu mới gửi tới Google Drive của bạn.</p>
       <nav>
         <button className={tab === 'convert' ? 'active' : ''} onClick={() => setTab('convert')}>

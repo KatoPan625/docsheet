@@ -373,3 +373,55 @@ describe('parsePdfLayout', () => {
     ])
   })
 })
+
+describe('parsePdfLayout on OCR pages', () => {
+  const ocr = (str: string, x: number, y: number, conf = 90): TextBox => ({ ...box(str, x, y), conf })
+
+  it('finds numbered headings without bold or dot, skips specks and joins a table whose header OCR reads differently', () => {
+    const g1 = makeGrid([50, 150, 300], [100, 125, 150])
+    const g2 = makeGrid([50, 150, 300], [40, 65, 90])
+    const g3 = makeGrid([50, 150, 300], [150, 175, 200])
+    const p1: PageLayout = {
+      width: 595,
+      height: 842,
+      ...g1,
+      items: [
+        ocr('mm', 25, 75, 10),
+        ocr('1', 50, 75, 40),
+        ocr('Danh', 60, 75),
+        ocr('sách', 90, 75),
+        ocr('A', 120, 75),
+        ocr('STT', 60, 108),
+        ocr('Họ tên', 160, 108),
+        ocr('1', 60, 133),
+        ocr('Vụ A', 160, 133),
+      ],
+    }
+    const p2: PageLayout = {
+      width: 595,
+      height: 842,
+      hLines: [...g2.hLines, ...g3.hLines],
+      vLines: [...g2.vLines, ...g3.vLines],
+      items: [
+        ocr('S TT', 60, 48),
+        ocr('Ho tèn', 160, 48),
+        ocr('2', 60, 73),
+        ocr('Vụ B', 160, 73),
+        ocr('2.', 50, 125),
+        ocr('Danh', 64, 125),
+        ocr('sách', 90, 125),
+        ocr('B', 120, 125),
+        ocr('STT', 60, 158),
+        ocr('Họ tên', 160, 158),
+        ocr('1', 60, 183),
+        ocr('Vụ C', 160, 183),
+      ],
+    }
+
+    const res = parsePdfLayout([p1, p2])
+    expect(res.sections.map((s) => s.title)).toEqual(['1. Danh sách A', '2. Danh sách B'])
+    expect(res.sections[0].tables).toHaveLength(1)
+    expect(res.sections[0].tables[0].map((r) => r[1])).toEqual(['Họ tên', 'Vụ A', 'Vụ B'])
+    expect(res.sections[1].tables[0].map((r) => r[1])).toEqual(['Họ tên', 'Vụ C'])
+  })
+})

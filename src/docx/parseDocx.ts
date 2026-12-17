@@ -1,9 +1,11 @@
 import JSZip from 'jszip'
 
 export type Table = string[][]
+export type TableConfs = (number | undefined)[][]
 export interface Section {
   title: string
   tables: Table[]
+  confs?: TableConfs[]
 }
 
 // "I. Hình sự", "II - Hành chính", "1. Dân sự"
@@ -50,7 +52,7 @@ export interface HeadingInfo {
 export type Item =
   | { kind: 'h'; h: HeadingInfo }
   | { kind: 'p'; text: string }
-  | { kind: 't'; rows: Table; spanRows: Set<number> }
+  | { kind: 't'; rows: Table; spanRows: Set<number>; confs?: TableConfs }
 
 function headingOf(p: Element, text: string): HeadingInfo | null {
   if (!text || text.length > 150 || text.includes('\n')) return null
@@ -155,11 +157,13 @@ export function buildSections(items: Item[]): Section[] {
     sections.push({ title, tables: [], level })
     current = sections[sections.length - 1]
   }
-  const addTable = (t: Table) => {
+  const addTable = (t: Table, c?: TableConfs) => {
     const prev = current?.tables.at(-1)
     // table split across pages: no header, first cell is a row number, same width → continue previous
     if (prev && t.length && /^\d+\.?$/.test(t[0][0]) && t[0].length === prev[0].length) {
       prev.push(...t)
+      const prevC = current?.confs?.at(-1)
+      if (prevC && c) prevC.push(...c)
       return
     }
     // a real data table has a header plus at least one row; 1-row tables are letterheads/signatures
@@ -169,6 +173,11 @@ export function buildSections(items: Item[]): Section[] {
       open(lastPara.length <= 120 ? lastPara : '')
     }
     current!.tables.push(t)
+    if (c) {
+      if (!current!.confs) current!.confs = []
+      while (current!.confs.length < current!.tables.length - 1) current!.confs.push([])
+      current!.confs.push(c)
+    }
   }
 
   for (const it of items) {
@@ -183,15 +192,19 @@ export function buildSections(items: Item[]): Section[] {
     // table: split at full-width section rows ("I. HÌNH SỰ" merged row)
     const breaks = [...it.spanRows].filter((r) => isSectionRow(it.rows[r][0]))
     if (!breaks.length) {
-      addTable(it.rows)
+      addTable(it.rows, it.confs)
       continue
     }
     const header = it.rows.slice(0, breaks[0])
+    const headerC = it.confs?.slice(0, breaks[0])
     // header rows above the first section row are repeated in each piece
     breaks.forEach((b, i) => {
       const end = breaks[i + 1] ?? it.rows.length
       open(it.rows[b][0])
-      addTable([...header, ...it.rows.slice(b + 1, end)])
+      addTable(
+        [...header, ...it.rows.slice(b + 1, end)],
+        it.confs ? [...(headerC ?? []), ...it.confs.slice(b + 1, end)] : undefined,
+      )
     })
   }
 
@@ -201,7 +214,7 @@ export function buildSections(items: Item[]): Section[] {
   const owners = sections.filter((s) => s.tables.length)
   const result: Section[] = sections
     .filter((s) => s.tables.length || owners.some((o) => o.level === s.level && lead(o.title) === lead(s.title)))
-    .map(({ title, tables }) => ({ title, tables }))
+    .map(({ title, tables, confs }) => (confs ? { title, tables, confs } : { title, tables }))
   result.forEach((s, i) => (s.title = s.title.replace(/[\s:]+$/, '') || `Mục ${i + 1}`))
   return result
 }
@@ -258,14 +271,25 @@ export interface ReportInfo {
 const titleCase = (s: string) =>
   s === s.toLocaleUpperCase('vi') ? s.toLocaleLowerCase('vi').replace(/(^|\s)\p{L}/gu, (c) => c.toLocaleUpperCase('vi')) : s
 
-/** Extract judge and unit from plain text lines ("Họ và tên Thẩm phán: X   Đơn vị (1): Y"). */
+/** Lower case without Vietnamese diacritics, one char per UTF-16 unit so indices map back to the original. */
+export const fold = (s: string) =>
+  s
+    .split('')
+    .map((c) => (c.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/, 'd')[0] ?? c).toLowerCase())
+    .join('')
+
+/**
+ * Extract judge and unit from plain text lines ("Họ và tên Thẩm phán: X   Đơn vị (1): Y").
+ * Labels are matched without diacritics (OCR often reads "Thâm phán"); values keep the original text.
+ */
 export function reportInfoFromLines(lines: string[]): ReportInfo {
   for (const raw of lines) {
-    const text = raw.replace(/\s+/g, ' ').trim()
-    const m = text.match(/Họ và tên Thẩm phán\s*:\s*(.*?)\s*(?:[.,;]?\s*Đơn vị[^:]*:\s*(.*))?$/i)
-    if (!m) continue
-    const judge = m[1].replace(/[\s.,;:]+$/, '')
-    const unit = m[2]?.replace(/[\s.]+$/, '')
+    const text = raw.normalize('NFC').replace(/\s+/g, ' ').trim()
+    const m = /ho va ten tham phan\s*:\s*(.*?)\s*(?:[.,;]?\s*don vi[^:]*:\s*(.*))?$/d.exec(fold(text))
+    if (!m?.indices) continue
+    const at = (g: number) => (m.indices![g] ? text.slice(m.indices![g]![0], m.indices![g]![1]) : undefined)
+    const judge = at(1)!.replace(/[\s.,;:]+$/, '')
+    const unit = at(2)?.replace(/[\s.]+$/, '')
     return { judge: judge ? titleCase(judge) : undefined, unit: unit || undefined }
   }
   return {}

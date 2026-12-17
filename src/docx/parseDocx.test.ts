@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import JSZip from 'jszip'
-import { parseDocx, parseDocumentXml, sheetNames } from './parseDocx'
+import { parseDocx, parseDocumentXml, reportInfoFromLines, sheetNames } from './parseDocx'
 
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 const doc = (body: string) => `<?xml version="1.0"?><w:document ${W}><w:body>${body}</w:body></w:document>`
@@ -129,4 +129,12 @@ it('sheetNames drops the shared prefix and fits Excel 31 chars at a word boundar
     '4. Tạm đình chỉ không giải',
   ])
   expect(sheetNames(t, 100)[3]).toBe('4. ' + t[3])
+})
+
+it('reads the judge line when OCR drops diacritics from the labels', () => {
+  expect(reportInfoFromLines(['Họ và tên Thâm phán: Phan Văn Bình   Đơn vi (1): TAND KV10.'])).toEqual({
+    judge: 'Phan Văn Bình',
+    unit: 'TAND KV10',
+  })
+  expect(reportInfoFromLines(['Họ và tên Thẩm phán: TRẦN VĂN BÌNH'])).toEqual({ judge: 'Trần Văn Bình', unit: undefined })
 })

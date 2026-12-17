@@ -2,11 +2,13 @@ import {
   ARABIC,
   ROMAN,
   buildSections,
+  fold,
   reportInfoFromLines,
   type Item,
   type ReportInfo,
   type Section,
   type Table,
+  type TableConfs,
 } from '../docx/parseDocx'
 
 export interface TextBox {
@@ -16,6 +18,7 @@ export interface TextBox {
   w: number
   h: number
   bold: boolean
+  conf?: number
   para?: number
   trailingSpace?: boolean
   pageEndBreakAfter?: boolean
@@ -157,6 +160,7 @@ interface TableCandidate {
   left: number
   right: number
   rows: Table
+  confs: TableConfs
   spanRows: Set<number>
   headerCount: number
   rowMetrics: (CellMetric | undefined)[][]
@@ -240,8 +244,23 @@ function joinWrappedPair(prevText: string, prevTrailingSpace: boolean, curText: 
   return prevText + ' ' + curText
 }
 
-function analyzeCell(boxes: TextBox[], cellLeft?: number, cellRight?: number): { text: string; metric?: CellMetric } {
+function analyzeCell(
+  boxes: TextBox[],
+  cellLeft?: number,
+  cellRight?: number,
+): { text: string; conf?: number; metric?: CellMetric } {
   if (!boxes.length) return { text: '' }
+  let confSum = 0
+  let confCount = 0
+  let minConf = Infinity
+  for (const b of boxes) {
+    if (b.str.trim() && typeof b.conf === 'number' && Number.isFinite(b.conf)) {
+      confSum += b.conf
+      confCount++
+      if (b.conf < minConf) minConf = b.conf
+    }
+  }
+  const conf = confCount ? Math.round(Math.min(confSum / confCount, minConf + 10)) : undefined
   const sorted = [...boxes].sort((a, b) => a.y + a.h / 2 - (b.y + b.h / 2) || a.x - b.x)
   const lines: TextBox[][] = []
   for (const b of sorted) {
@@ -311,9 +330,9 @@ function analyzeCell(boxes: TextBox[], cellLeft?: number, cellRight?: number): {
       })
     }
   }
-  if (!lineInfos.length) return { text: '' }
+  if (!lineInfos.length) return { text: '', conf }
   if (cellLeft === undefined || cellRight === undefined) {
-    return { text: lineInfos.map((l) => l.text).join('\n') }
+    return { text: lineInfos.map((l) => l.text).join('\n'), conf }
   }
 
   const minLeftMargin = Math.min(...lineInfos.map((l) => Math.max(0, l.left - cellLeft)))
@@ -324,14 +343,16 @@ function analyzeCell(boxes: TextBox[], cellLeft?: number, cellRight?: number): {
   for (let i = 1; i < lineInfos.length; i++) {
     const prev = lineInfos[i - 1]
     const cur = lineInfos[i]
+    const startsWithDate = /^\d{1,2}\/\d{1,2}\/\d{4}\b/.test(cur.text)
     const wrapped =
       prev.para !== undefined && cur.para !== undefined
         ? prev.para === cur.para
-        : isLineWrapped(prev, cur, cellLeft, cellRight, pad)
+        : !startsWithDate && isLineWrapped(prev, cur, cellLeft, cellRight, pad)
     merged = wrapped ? joinWrappedPair(merged, prev.trailingSpace, cur.text) : `${merged}\n${cur.text}`
   }
   return {
     text: merged,
+    conf,
     metric: { cellLeft, cellRight, pad, first: lineInfos[0], last: lineInfos[lineInfos.length - 1] },
   }
 }
@@ -340,19 +361,34 @@ function joinTextBoxes(boxes: TextBox[], cellLeft?: number, cellRight?: number):
   return analyzeCell(boxes, cellLeft, cellRight).text
 }
 
-interface CellBox {
+export interface GridCell {
   r0: number
   r1: number
   c0: number
   c1: number
-  items: TextBox[]
+  left: number
+  right: number
+  top: number
+  bottom: number
 }
 
-function extractTables(page: PageLayout): { tables: TableCandidate[]; usedItems: Set<number> } {
-  const hs = mergeH(page.hLines)
-  const vs = mergeV(page.vLines)
-  const usedItems = new Set<number>()
-  if (!hs.length || !vs.length) return { tables: [], usedItems }
+export interface TableGrid {
+  left: number
+  right: number
+  top: number
+  bottom: number
+  xs: number[]
+  ys: number[]
+  hs: HLine[]
+  vs: VLine[]
+  cells: GridCell[]
+}
+
+/** Detect bordered table grids and merged cells from horizontal and vertical lines. */
+export function findTableGrids(hLines: HLine[], vLines: VLine[]): TableGrid[] {
+  const hs = mergeH(hLines)
+  const vs = mergeV(vLines)
+  if (!hs.length || !vs.length) return []
 
   const hVisited = new Array<boolean>(hs.length).fill(false)
   const vVisited = new Array<boolean>(vs.length).fill(false)
@@ -389,7 +425,7 @@ function extractTables(page: PageLayout): { tables: TableCandidate[]; usedItems:
     if (compH.length >= 2 && compV.length >= 2) components.push({ hs: compH, vs: compV })
   }
 
-  const tables: TableCandidate[] = []
+  const grids: TableGrid[] = []
 
   for (const comp of components) {
     const xs = clusterCoords(comp.vs.map((v) => v.x))
@@ -434,7 +470,8 @@ function extractTables(page: PageLayout): { tables: TableCandidate[]; usedItems:
       return covered >= segLen * 0.5
     }
 
-    const owner: (CellBox | null)[][] = Array.from({ length: R }, () => new Array<CellBox | null>(C).fill(null))
+    const owner: (GridCell | null)[][] = Array.from({ length: R }, () => new Array<GridCell | null>(C).fill(null))
+    const cells: GridCell[] = []
     for (let r = 0; r < R; r++) {
       for (let c = 0; c < C; c++) {
         if (owner[r][c]) continue
@@ -460,10 +497,53 @@ function extractTables(page: PageLayout): { tables: TableCandidate[]; usedItems:
           if (!openDown) break
           r1++
         }
-        const cell: CellBox = { r0: r, r1, c0: c, c1, items: [] }
+        const cell: GridCell = {
+          r0: r,
+          r1,
+          c0: c,
+          c1,
+          left: xs[c],
+          right: xs[c1],
+          top: ys[r],
+          bottom: ys[r1],
+        }
+        cells.push(cell)
         for (let rr = r; rr < r1; rr++) {
           for (let cc = c; cc < c1; cc++) owner[rr][cc] = cell
         }
+      }
+    }
+
+    grids.push({ left, right, top, bottom, xs, ys, hs: comp.hs, vs: comp.vs, cells })
+  }
+
+  return grids
+}
+
+interface CellBox {
+  r0: number
+  r1: number
+  c0: number
+  c1: number
+  items: TextBox[]
+}
+
+function extractTables(page: PageLayout): { tables: TableCandidate[]; usedItems: Set<number> } {
+  const grids = findTableGrids(page.hLines, page.vLines)
+  const usedItems = new Set<number>()
+  if (!grids.length) return { tables: [], usedItems }
+
+  const tables: TableCandidate[] = []
+
+  for (const grid of grids) {
+    const { left, right, top, bottom, xs, ys } = grid
+    const R = ys.length - 1
+    const C = xs.length - 1
+    const owner: (CellBox | null)[][] = Array.from({ length: R }, () => new Array<CellBox | null>(C).fill(null))
+    for (const gc of grid.cells) {
+      const cell: CellBox = { r0: gc.r0, r1: gc.r1, c0: gc.c0, c1: gc.c1, items: [] }
+      for (let rr = gc.r0; rr < gc.r1; rr++) {
+        for (let cc = gc.c0; cc < gc.c1; cc++) owner[rr][cc] = cell
       }
     }
 
@@ -489,12 +569,14 @@ function extractTables(page: PageLayout): { tables: TableCandidate[]; usedItems:
     }
 
     const rows: Table = []
+    const confs: TableConfs = []
     const rowMetrics: (CellMetric | undefined)[][] = []
     const spanRows = new Set<number>()
     let inData = false
 
     for (let r = 0; r < R; r++) {
       const row: string[] = []
+      const rConf: (number | undefined)[] = []
       const rMetric: (CellMetric | undefined)[] = []
       let own = false
       const rowCells = new Set<CellBox>()
@@ -503,14 +585,17 @@ function extractTables(page: PageLayout): { tables: TableCandidate[]; usedItems:
         rowCells.add(cell)
         if (c > cell.c0) {
           row.push('')
+          rConf.push(undefined)
           rMetric.push(undefined)
         } else if (r > cell.r0) {
           row.push(inData ? (rows[rows.length - 1]?.[c] ?? '') : '')
+          rConf.push(inData ? confs[confs.length - 1]?.[c] : undefined)
           rMetric.push(undefined)
         } else {
           own = true
           const res = analyzeCell(cell.items, xs[cell.c0], xs[cell.c1])
           row.push(res.text)
+          rConf.push(res.conf)
           rMetric.push(res.metric)
         }
       }
@@ -521,13 +606,14 @@ function extractTables(page: PageLayout): { tables: TableCandidate[]; usedItems:
         if (only.c0 === 0 && only.c1 === C && C > 1 && row[0]) spanRows.add(rows.length)
       }
       rows.push(row)
+      confs.push(rConf)
       rowMetrics.push(rMetric)
     }
 
     if (!rows.length) continue
     let headerCount = rows.findIndex((r) => /^\d+\.?$/.test(r[0] ?? ''))
     if (headerCount < 0) headerCount = rows.length > 0 ? 1 : 0
-    tables.push({ top, bottom, left, right, rows, spanRows, headerCount, rowMetrics })
+    tables.push({ top, bottom, left, right, rows, confs, spanRows, headerCount, rowMetrics })
   }
 
   tables.sort((a, b) => a.top - b.top || a.left - b.left)
@@ -538,10 +624,15 @@ interface TextLine {
   y: number
   text: string
   bold: boolean
+  ocr: boolean // recognized from a scan: bold is only a guess there
 }
 
 function groupOutsideLines(items: TextBox[], used: Set<number>): TextLine[] {
-  const outside = items.filter((b, i) => !used.has(i) && b.str.trim())
+  // outside tables, speck noise on a scan is read as short low-confidence "words" ("mm", "Sun") that would
+  // otherwise sit in front of "1. Danh sách …" and hide the heading; table cells keep every word
+  const speck = (b: TextBox) =>
+    b.conf !== undefined && b.conf < 30 && !/\d/.test(b.str) && b.str.replace(/[^\p{L}]/gu, '').length <= 3
+  const outside = items.filter((b, i) => !used.has(i) && b.str.trim() && !speck(b))
   if (!outside.length) return []
   const sorted = [...outside].sort((a, b) => a.y + a.h / 2 - (b.y + b.h / 2) || a.x - b.x)
   const groups: TextBox[][] = []
@@ -565,7 +656,8 @@ function groupOutsideLines(items: TextBox[], used: Set<number>): TextLine[] {
       const nonSpace = g.filter((b) => b.str.trim())
       const bold = nonSpace.length > 0 && nonSpace.every((b) => b.bold)
       const y = g.reduce((s, b) => s + b.y + b.h / 2, 0) / g.length
-      return { y, text, bold }
+      const ocr = nonSpace.length > 0 && nonSpace.every((b) => b.conf !== undefined)
+      return { y, text, bold, ocr }
     })
     .filter((l) => l.text.length > 0)
 }
@@ -612,19 +704,39 @@ function removeRepeatedHeaderFooter(pageLines: TextLine[][], pageHeights: number
 
 const normRow = (r: string[]) => r.map((c) => c.replace(/\s+/g, ' ').trim()).join('|')
 
-function rowsMatch(a: Table, b: Table, count: number): boolean {
+/** Similarity 0..1 of two strings ignoring case, diacritics and spacing (Levenshtein). */
+export function similarity(a: string, b: string): number {
+  const x = fold(a).replace(/\s+/g, '')
+  const y = fold(b).replace(/\s+/g, '')
+  if (!x.length && !y.length) return 1
+  let prev = Array.from({ length: y.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= x.length; i++) {
+    const cur = [i]
+    for (let j = 1; j <= y.length; j++)
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1))
+    prev = cur
+  }
+  return 1 - prev[y.length] / Math.max(x.length, y.length)
+}
+
+/** Header rows repeated on the next page. OCR reads them slightly differently each time, so compare fuzzily. */
+function rowsMatch(a: Table, b: Table, count: number, fuzzy: boolean): boolean {
   if (count <= 0 || a.length < count || b.length < count) return false
   for (let i = 0; i < count; i++) {
-    if (normRow(a[i]) !== normRow(b[i])) return false
+    if (fuzzy ? similarity(normRow(a[i]), normRow(b[i])) < 0.75 : normRow(a[i]) !== normRow(b[i])) return false
   }
   return true
 }
 
+const OCR_NUMBERED = /^\s*(\d{1,2})\s+(?=\p{Lu})/u
+
 function lineToItem(line: TextLine): Item {
-  const { text, bold } = line
+  const { text, bold, ocr } = line
   if (!text || text.length > 150) return { kind: 'p', text }
   if (ROMAN.test(text)) return { kind: 'h', h: { level: 1, title: text } }
-  if (bold && ARABIC.test(text)) return { kind: 'h', h: { level: 2, title: text } }
+  if ((bold || ocr) && ARABIC.test(text)) return { kind: 'h', h: { level: 2, title: text } }
+  // OCR often drops the dot of "1. Danh sách …": accept "1 Danh sách …" and put the dot back
+  if (ocr && OCR_NUMBERED.test(text)) return { kind: 'h', h: { level: 2, title: text.replace(OCR_NUMBERED, '$1. ') } }
   return { kind: 'p', text }
 }
 
@@ -688,6 +800,7 @@ export function pagesToItems(pages: PageLayout[]): Item[] {
   const items: Item[] = []
   let lastTable: {
     rows: Table
+    confs: TableConfs
     spanRows: Set<number>
     headerCount: number
     lastRowMetrics: (CellMetric | undefined)[]
@@ -709,13 +822,17 @@ export function pagesToItems(pages: PageLayout[]): Item[] {
       lastTable.rows[0].length === t.rows[0].length
     ) {
       let startRow = 0
-      if (rowsMatch(lastTable.rows, t.rows, lastTable.headerCount)) {
+      const fromOcr = t.confs.some((r) => r.some((c) => c !== undefined))
+      if (rowsMatch(lastTable.rows, t.rows, lastTable.headerCount, fromOcr)) {
         startRow = lastTable.headerCount
       }
       const nextRows = t.rows.slice(startRow)
+      const nextConfs = t.confs.slice(startRow)
       if (nextRows.length) {
         const prevLast = lastTable.rows[lastTable.rows.length - 1]
+        const prevLastConf = lastTable.confs[lastTable.confs.length - 1]
         const firstNext = nextRows[0]
+        const firstNextConf = nextConfs[0]
         const isFirstSpan = t.spanRows.has(startRow)
         const prevIsData = /^\d+\.?$/.test(prevLast[0] ?? '') || lastTable.rows.length > lastTable.headerCount
         const normCell = (s: string) => s.replace(/\s+/g, ' ').trim()
@@ -739,10 +856,16 @@ export function pagesToItems(pages: PageLayout[]): Item[] {
             } else {
               prevLast[c] = prevLast[c] ? `${prevLast[c]}\n${add}` : add
             }
+            const nc = firstNextConf?.[c]
+            if (prevLastConf && nc !== undefined) {
+              const pc = prevLastConf[c]
+              prevLastConf[c] = pc !== undefined ? Math.min(pc, nc) : nc
+            }
           }
           for (let r = 1; r < nextRows.length; r++) {
             if (t.spanRows.has(startRow + r)) lastTable.spanRows.add(lastTable.rows.length)
             lastTable.rows.push(nextRows[r])
+            lastTable.confs.push(nextConfs[r])
           }
           if (nextRows.length > 1) lastTable.lastRowMetrics = t.rowMetrics[t.rowMetrics.length - 1] ?? []
           continue
@@ -751,6 +874,7 @@ export function pagesToItems(pages: PageLayout[]): Item[] {
           for (let r = 0; r < nextRows.length; r++) {
             if (t.spanRows.has(startRow + r)) lastTable.spanRows.add(lastTable.rows.length)
             lastTable.rows.push(nextRows[r])
+            lastTable.confs.push(nextConfs[r])
           }
           lastTable.lastRowMetrics = t.rowMetrics[t.rowMetrics.length - 1] ?? []
           continue
@@ -760,10 +884,11 @@ export function pagesToItems(pages: PageLayout[]): Item[] {
       }
     }
 
-    const entry = { kind: 't' as const, rows: t.rows, spanRows: t.spanRows }
+    const entry = { kind: 't' as const, rows: t.rows, confs: t.confs, spanRows: t.spanRows }
     items.push(entry)
     lastTable = {
       rows: entry.rows,
+      confs: entry.confs,
       spanRows: entry.spanRows,
       headerCount: t.headerCount,
       lastRowMetrics: t.rowMetrics[t.rowMetrics.length - 1] ?? [],

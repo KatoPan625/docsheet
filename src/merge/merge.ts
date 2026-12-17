@@ -9,6 +9,7 @@ export interface SourceFile {
 /** One case row with where it came from. */
 export interface Row {
   cells: string[]
+  confs?: (number | undefined)[]
   file: string // file name without extension
   info: ReportInfo
 }
@@ -51,17 +52,19 @@ export function groupFiles(files: SourceFile[]): { groups: Group[]; warnings: st
         g = { title: s.title.replace(/[\s:.,;-]*không có[\s.]*$/i, ''), header: null, rows: [] }
         groups.set(key, g)
       }
-      for (const t of s.tables) {
+      s.tables.forEach((t, ti) => {
         const { header, data } = splitTable(t)
+        const dataConfs = s.confs?.[ti]?.slice(header.length)
         if (!g.header && header.length) g.header = header
         else if (g.header && header.length && norm(header[0].join('|')) !== norm(g.header[0].join('|')))
           warnings.push(`${f.name}: cột của mục "${g.title}" khác file đầu tiên — kiểm tra lại sheet gộp`)
-        for (const r of data) {
+        data.forEach((r, ri) => {
           // template placeholder ("0", or only STT / only the judge's name filled): not a case
-          if (r.slice(1).filter((c) => c.trim()).length < 2) continue
-          g.rows.push({ cells: r, file, info: f.info ?? {} })
-        }
-      }
+          if (r.slice(1).filter((c) => c.trim()).length < 2) return
+          const rowConfs = dataConfs?.[ri]
+          g.rows.push(rowConfs ? { cells: r, confs: rowConfs, file, info: f.info ?? {} } : { cells: r, file, info: f.info ?? {} })
+        })
+      })
     }
   }
 
@@ -70,10 +73,12 @@ export function groupFiles(files: SourceFile[]): { groups: Group[]; warnings: st
     groups: [...groups.values()].map((g) => {
       const width = Math.max(g.header?.[0]?.length ?? 0, ...g.rows.map((r) => r.cells.length))
       const pad = (r: string[]) => [...r, ...Array(Math.max(0, width - r.length)).fill('')]
+      const padC = (c?: (number | undefined)[]) =>
+        c ? [...c, ...Array(Math.max(0, width - c.length)).fill(undefined)] : undefined
       return {
         title: g.title,
         header: (g.header ?? [Array(width).fill('')]).map(pad),
-        rows: g.rows.map((r) => ({ ...r, cells: pad(r.cells) })),
+        rows: g.rows.map((r) => (r.confs ? { ...r, cells: pad(r.cells), confs: padC(r.confs) } : { ...r, cells: pad(r.cells) })),
       }
     }),
   }

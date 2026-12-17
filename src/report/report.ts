@@ -130,6 +130,10 @@ export function buildReport(groups: Group[], view: View): Report {
       r.cells.forEach((text, c) => {
         const bad = badDates(text)
         if (bad.length) mark(row, c, 'error', `Ngày không hợp lệ: ${bad.join(', ')}`)
+        const conf = r.confs?.[c]
+        if (conf !== undefined && conf < 78 && text.trim()) {
+          mark(row, c, 'warn', `OCR độ tin cậy thấp (${conf}%) — nên kiểm tra lại`)
+        }
       })
       if (f.caseNo) {
         const k = caseKey(f.caseNo)

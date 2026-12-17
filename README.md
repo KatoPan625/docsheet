@@ -1,8 +1,8 @@
 # DocSheet
 
-Website chuyển các bảng trong file Word (.docx) và file PDF (.pdf có lớp chữ) sang Excel (mỗi mục = 1 sheet), so sánh danh sách giữa 2 file và đẩy kết quả lên Google Sheet.
+Website chuyển các bảng trong file Word (`.docx`) và file PDF (`.pdf`, bao gồm cả PDF có lớp chữ và PDF dạng ảnh scan) sang Excel (mỗi mục = 1 sheet), so sánh danh sách giữa 2 file và đẩy kết quả lên Google Sheet.
 
-File được xử lý **ngay trong trình duyệt**, không upload lên máy chủ. Dữ liệu chỉ rời máy khi bấm "Đẩy lên Google Sheet" (gửi thẳng tới Google Drive của người dùng).
+File (kể cả OCR tiếng Việt cho PDF ảnh scan) được xử lý **hoàn toàn ngay trong trình duyệt**, không upload lên máy chủ và không gọi CDN bên ngoài. Dữ liệu chỉ rời máy khi bấm "Đẩy lên Google Sheet" (gửi thẳng tới Google Drive của người dùng).
 
 ## Chạy trên máy
 
@@ -39,7 +39,7 @@ Khi thả từ 2 file trở lên, thẻ **Tổng hợp** gộp các mục cùng 
 
 ## Mở rộng
 
-- Định dạng đầu vào mới (ảnh scan + OCR): thêm một reader trong `src/extract/index.ts` trả về `{ sections, info }` (PDF có lớp chữ đã được đọc tại `src/pdf/parsePdf.ts`).
+- Định dạng đầu vào mới: thêm một reader trong `src/extract/index.ts` trả về `{ sections, info }` (PDF có lớp chữ tại `src/pdf/parsePdf.ts`; nhận dạng ảnh scan bằng `tesseract.js` cục bộ tại `src/pdf/ocrPdf.ts` và `src/pdf/ocrImage.ts`).
 - Mẫu báo cáo khác: nhận diện cột và mã loại án nằm trong `src/report/template.ts` (`COURT_REPORT`).
 
 ## Cài đặt Google Sheet (làm 1 lần)
@@ -84,6 +84,8 @@ Vercel tự nhận Vite (build `npm run build`, output `dist`). Sau khi có doma
 
 ## Giới hạn
 
-- Chỉ đọc `.docx` và `.pdf` có lớp chữ + bảng kẻ khung (chưa hỗ trợ OCR cho PDF dạng ảnh scan; file `.doc` cũ: mở bằng Word → Save As `.docx`).
+- Chỉ đọc `.docx` và `.pdf` có bảng kẻ khung (file `.doc` cũ: mở bằng Word → Save As `.docx`).
+- PDF ảnh scan được OCR tiếng Việt ngay trong trình duyệt (khoảng 2–3 giây/trang). Nên scan **300 dpi, thang xám, sạch**: với bản như vậy, số mục, số dòng và cột Thẩm phán đọc đúng, còn sai sót chủ yếu ở dấu tiếng Việt (vd "kiến" → "kiên"). Bản scan nhiều đốm bẩn hoặc độ phân giải thấp (200 dpi) có thể đọc sai cả cấu trúc bảng. Ô có độ tin cậy thấp được tô màu trong mục Kiểm tra dữ liệu để rà lại.
+- Bảng không kẻ khung trong bản scan không nhận ra được ("Không tìm thấy bảng có kẻ khung").
 - So sánh từng cặp mục/sheet một (chưa gộp cả file).
 - Nhận diện mục dựa trên quy ước phổ biến; file có cấu trúc khác cần chỉnh `src/docx/parseDocx.ts`.
