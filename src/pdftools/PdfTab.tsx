@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { WordTab } from './WordTab'
 import { baseName, download } from '../download'
 import { DropZone, Spinner } from '../ui'
 import { assemblePdf, parsePageRanges, PASSWORD_ERROR, type PageRef, type Rotation } from './pages'
@@ -114,6 +115,7 @@ function TrashIcon() {
 }
 
 export function PdfTab() {
+  const [word, setWord] = useState(false)
   const [pages, setPages] = useState<PageItem[]>([])
   const [errors, setErrors] = useState<string[]>([])
   const [progress, setProgress] = useState('')
@@ -450,9 +452,29 @@ export function PdfTab() {
   const selectedCount = selectedPages.length
   const hasPages = pages.length > 0
 
+  const header = (
+    <>
+      <h2 className={!word && hasPages ? 'sr-only' : 'tab-title'}>
+        {word ? 'Chuyển Word sang PDF' : 'Tách, gộp, xoay trang PDF'}
+      </h2>
+      <div className="segmented segmented-2" role="group" aria-label="Chế độ PDF"
+        style={{ '--seg-index': word ? 1 : 0 } as CSSProperties}>
+        <span className="segmented-thumb" aria-hidden="true" />
+        <button type="button" className={!word ? 'active' : undefined} aria-pressed={!word} onClick={() => setWord(false)}>
+          Trang PDF
+        </button>
+        <button type="button" className={word ? 'active' : undefined} aria-pressed={word} onClick={() => setWord(true)}>
+          Word sang PDF
+        </button>
+      </div>
+    </>
+  )
+
+  if (word) return <>{header}<WordTab /></>
+
   return (
     <>
-      <h2 className={hasPages ? 'sr-only' : 'tab-title'}>Tách, gộp, xoay trang PDF</h2>
+      {header}
       <div className="content-narrow">
         <DropZone
           accept=".pdf"

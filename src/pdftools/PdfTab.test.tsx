@@ -23,10 +23,14 @@ function deferred<T>(): Deferred<T> {
 }
 
 const mocks = vi.hoisted(() => ({
+  renderWord: vi.fn(),
+  printWord: vi.fn(),
   download: vi.fn<(blob: Blob, name: string) => void>(),
   getDocument: vi.fn(),
   workerSrc: '',
 }))
+
+vi.mock('./wordPrint', () => ({ renderWord: mocks.renderWord, printWord: mocks.printWord }))
 
 vi.mock('../download', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../download')>()
@@ -108,6 +112,8 @@ describe('PdfTab', () => {
   beforeEach(() => {
     ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
     mocks.download.mockReset()
+    mocks.renderWord.mockReset()
+    mocks.printWord.mockReset()
     mocks.getDocument.mockReset()
     mocks.workerSrc = ''
 
@@ -132,6 +138,45 @@ describe('PdfTab', () => {
     container.remove()
     getContextSpy.mockRestore()
     toDataURLSpy.mockRestore()
+  })
+
+  it('keeps PDF page order and selection across the Word switch', async () => {
+    const { doc, destroy } = makeMockDoc(2)
+    mocks.getDocument.mockReturnValue({ promise: Promise.resolve(doc), destroy })
+    await selectFiles(container, [await makePdfFile('test.pdf', [[200, 300], [300, 200]])])
+    await flushTimers()
+    act(() => container.querySelector<HTMLInputElement>('.pdf-page input')!.click())
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Đưa trang 1 sang phải"]')!.click())
+    act(() => getButton(container, 'Word sang PDF').click())
+    expect(container.querySelector('input')?.accept).toBe('.docx')
+    act(() => getButton(container, 'Trang PDF').click())
+    expect(container.querySelectorAll('.pdf-page')).toHaveLength(2)
+    expect(container.querySelector('.pdf-page.selected')?.textContent).toContain('Trang 2')
+  })
+
+  it('prints the same iframe as the Word preview', async () => {
+    mocks.renderWord.mockResolvedValueOnce({ width: 800, note: 'Bỏ qua ảnh đầu trang' })
+    act(() => getButton(container, 'Word sang PDF').click())
+    await selectFiles(container, [new File(['a'], 'a.docx')])
+    const iframe = container.querySelector('iframe')
+    expect(iframe).toBe(mocks.renderWord.mock.calls[0][1])
+    expect(container.textContent).toContain('Bỏ qua ảnh đầu trang')
+    act(() => getButton(container, 'Lưu thành PDF').click())
+    expect(mocks.printWord).toHaveBeenCalledWith(iframe, 'a.docx')
+  })
+
+  it('ignores a late Word result after replacing the document', async () => {
+    const first = deferred<{ width: number; note: string }>()
+    mocks.renderWord.mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error('File mới bị hỏng'))
+    act(() => getButton(container, 'Word sang PDF').click())
+    await selectFiles(container, [new File(['a'], 'a.docx')])
+    expect(container.querySelector('iframe')?.getAttribute('sandbox')).toBe('allow-same-origin allow-modals')
+    await selectFiles(container, [new File(['b'], 'b.docx')])
+    expect(mocks.renderWord.mock.calls[0][2].aborted).toBe(true)
+    await act(async () => first.resolve({ width: 800, note: 'File cũ' }))
+    expect(container.textContent).toContain('File mới bị hỏng')
+    expect(container.textContent).not.toContain('File cũ')
+    expect(container.querySelector('iframe')).toBeNull()
   })
 
   it('keeps processing valid PDFs when mixed with invalid, corrupt, or password-protected files', async () => {

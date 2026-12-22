@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import './App.css'
 import type { Table } from './docx/parseDocx'
 import { readReportXlsx } from './excel/reportXlsx'
@@ -8,6 +8,16 @@ import { acceptOf, readDocument, type ReadOptions } from './extract'
 import { baseName } from './download'
 import { DropZone, ExportButtons, MarkdownButton, Preview, SheetList, Spinner } from './ui'
 import { ReportPanel, type Converted } from './report/ReportPanel'
+import {
+  createSessionStore,
+  createSessionToken,
+  formatSessionDateTime,
+  formatSessionTime,
+  loadSessionEnabled,
+  restoreFiles,
+  saveSessionEnabled,
+  type StoredSession,
+} from './report/sessionStore'
 import { TemplateProvider } from './report/templateStore'
 import { useTemplate } from './report/useTemplate'
 import { PeriodCompare } from './PeriodCompare'
@@ -27,11 +37,102 @@ const TABS: { id: TabId; label: string }[] = [
 
 /* ---------------- Tab 1: Bảng ---------------- */
 
+type SaveState =
+  | { kind: 'idle' }
+  | { kind: 'pending' }
+  | { kind: 'saved'; savedAt: number; version: number }
+  | { kind: 'error'; message: string }
+  | { kind: 'conflict'; message: string }
+
+const SESSION_CONFLICT_MSG = 'Phát hiện tab khác đang lưu phiên làm việc. Đã ngừng tự lưu ở tab này để tránh ghi đè.'
+
 function ConvertTab() {
   const { template } = useTemplate()
+  const sessionStore = useMemo(() => createSessionStore(), [])
+  const tabTokenRef = useRef<string>(createSessionToken())
   const [files, setFiles] = useState<Converted[]>([])
+  const [filesVersion, setFilesVersion] = useState(0)
+  const filesVersionRef = useRef(0)
   const [progress, setProgress] = useState<Record<string, string>>({})
+  const [saveEnabled, setSaveEnabled] = useState(() => loadSessionEnabled())
+  const [sessionLoaded, setSessionLoaded] = useState(false)
+  const [pendingSession, setPendingSession] = useState<StoredSession | null>(null)
+  const [preserveOldSession, setPreserveOldSession] = useState(false)
+  const [sessionNotice, setSessionNotice] = useState('')
+  const [saveState, setSaveState] = useState<SaveState>({ kind: 'idle' })
+  const saveStateRef = useRef<SaveState>(saveState)
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const saveSeqRef = useRef(0)
+  const mountedRef = useRef(true)
   const nextIdRef = useRef(1)
+
+  useEffect(() => {
+    saveStateRef.current = saveState
+  }, [saveState])
+
+  const cancelDebounce = () => {
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current)
+      debounceRef.current = null
+    }
+  }
+
+  const bumpVersion = () => {
+    const next = filesVersionRef.current + 1
+    filesVersionRef.current = next
+    setFilesVersion(next)
+    return next
+  }
+
+  const persistNow = useCallback(async (targetFiles: Converted[], version: number, force: boolean) => {
+    const seq = ++saveSeqRef.current
+    const res = await sessionStore.save(targetFiles, tabTokenRef.current, { force })
+    if (!mountedRef.current || seq !== saveSeqRef.current) return
+    if (res.status === 'saved') {
+      setSaveState({ kind: 'saved', savedAt: res.savedAt, version })
+    } else if (res.status === 'conflict') {
+      setSaveState({ kind: 'conflict', message: SESSION_CONFLICT_MSG })
+    } else {
+      setSaveState({ kind: 'error', message: res.message })
+    }
+  }, [sessionStore])
+
+  useEffect(() => {
+    mountedRef.current = true
+    void sessionStore.load().then((res) => {
+      if (!mountedRef.current) return
+      if (res.status === 'ok') {
+        setPendingSession(res.session)
+      } else if (res.status === 'corrupt') {
+        setSessionNotice(res.message)
+      } else if (res.status === 'error' && loadSessionEnabled()) {
+        setSaveState({ kind: 'error', message: res.message })
+      }
+      setSessionLoaded(true)
+    })
+    return () => {
+      mountedRef.current = false
+      if (debounceRef.current) {
+        clearTimeout(debounceRef.current)
+        debounceRef.current = null
+      }
+    }
+  }, [sessionStore])
+
+  const isConflict = saveState.kind === 'conflict'
+  useEffect(() => {
+    cancelDebounce()
+    if (!sessionLoaded || !saveEnabled || pendingSession || preserveOldSession || isConflict) return
+    if (!files.length) return
+    const cur = saveStateRef.current
+    if (cur.kind === 'saved' && cur.version === filesVersion) return
+    setSaveState({ kind: 'pending' })
+    debounceRef.current = setTimeout(() => {
+      debounceRef.current = null
+      void persistNow(files, filesVersion, false)
+    }, 800)
+    return cancelDebounce
+  }, [files, filesVersion, saveEnabled, sessionLoaded, pendingSession, preserveOldSession, isConflict, persistNow])
 
   const add = async (list: File[]) => {
     const out = await Promise.all(
@@ -67,6 +168,8 @@ function ConvertTab() {
         }
       }),
     )
+    if (!out.length) return
+    bumpVersion()
     setFiles((prev) => [...prev, ...out])
   }
 
@@ -74,8 +177,101 @@ function ConvertTab() {
   const progressList = Object.values(progress)
   const hasFiles = files.length > 0
 
+  const handleToggleSave = (checked: boolean) => {
+    saveSessionEnabled(checked)
+    setSaveEnabled(checked)
+    if (!checked) {
+      cancelDebounce()
+      saveSeqRef.current++
+      setSaveState({ kind: 'idle' })
+      if (!pendingSession && !preserveOldSession && saveStateRef.current.kind !== 'conflict') {
+        void sessionStore.clear()
+      }
+    } else {
+      setSessionNotice('')
+      setSaveState({ kind: 'idle' })
+    }
+  }
+
+  const handleReopenSession = async () => {
+    if (!pendingSession) return
+    const target = pendingSession
+    const restored = restoreFiles(target.files)
+    nextIdRef.current = Math.max(nextIdRef.current, ...restored.map((f) => f.id + 1), 1)
+    if (saveEnabled) {
+      const claimRes = await sessionStore.claim(target.token, tabTokenRef.current)
+      if (!mountedRef.current) return
+      const nextVer = bumpVersion()
+      setFiles(restored)
+      setPendingSession(null)
+      setPreserveOldSession(false)
+      setSessionNotice('')
+      if (claimRes.status === 'claimed') {
+        setSaveState({ kind: 'saved', savedAt: target.savedAt, version: nextVer })
+      } else if (claimRes.status === 'conflict') {
+        setSaveState({ kind: 'conflict', message: SESSION_CONFLICT_MSG })
+      } else if (claimRes.status === 'error') {
+        setSaveState({ kind: 'error', message: claimRes.message })
+      } else {
+        setSaveState({ kind: 'idle' })
+      }
+      return
+    }
+    bumpVersion()
+    setFiles(restored)
+    setPendingSession(null)
+    setPreserveOldSession(false)
+    setSessionNotice('')
+    setSaveState({ kind: 'idle' })
+  }
+
+  const handleDeletePendingSession = () => {
+    setPendingSession(null)
+    setPreserveOldSession(false)
+    setSessionNotice('')
+    void sessionStore.clear()
+  }
+
+  const handleKeepOldSession = () => {
+    setPendingSession(null)
+    setPreserveOldSession(true)
+  }
+
+  const handleReplaceWithNewSession = () => {
+    setPendingSession(null)
+    setPreserveOldSession(false)
+    setSessionNotice('')
+    saveSessionEnabled(true)
+    setSaveEnabled(true)
+    setSaveState({ kind: 'pending' })
+    cancelDebounce()
+    void persistNow(files, filesVersionRef.current, true)
+  }
+
+  const clearAllFiles = () => {
+    cancelDebounce()
+    saveSeqRef.current++
+    bumpVersion()
+    setFiles([])
+    setSaveState({ kind: 'idle' })
+    if (!pendingSession && !preserveOldSession && saveStateRef.current.kind !== 'conflict') {
+      void sessionStore.clear()
+    }
+  }
+
+  const removeFile = (id: number) => {
+    const next = files.filter((x) => x.id !== id)
+    if (!next.length) {
+      clearAllFiles()
+      return
+    }
+    bumpVersion()
+    setFiles(next)
+  }
+
   const handleFilesChange = (updatedOk: Converted[]) => {
     const byId = new Map(updatedOk.map((f) => [f.id, f]))
+    bumpVersion()
     setFiles((prev) =>
       prev.map((f) => {
         const next = byId.get(f.id)
@@ -84,6 +280,13 @@ function ConvertTab() {
       }),
     )
   }
+
+  const sessionSaved =
+    saveEnabled &&
+    !pendingSession &&
+    !preserveOldSession &&
+    saveState.kind === 'saved' &&
+    saveState.version === filesVersion
 
   return (
     <>
@@ -99,6 +302,68 @@ function ConvertTab() {
           hint="Word, PDF hoặc Excel"
           cta="Chọn file"
         />
+        {sessionNotice && (
+          <p className="error" role="status">
+            {sessionNotice}
+          </p>
+        )}
+        {pendingSession && !hasFiles && (
+          <div className="session-banner" role="status">
+            <span>
+              Phiên làm việc lúc {formatSessionDateTime(pendingSession.savedAt)}, {pendingSession.files.length} file
+            </span>
+            <div className="session-banner-actions">
+              <button type="button" onClick={() => void handleReopenSession()}>
+                Mở lại
+              </button>
+              <button type="button" className="link danger" onClick={handleDeletePendingSession}>
+                Xóa
+              </button>
+            </div>
+          </div>
+        )}
+        {pendingSession && hasFiles && (
+          <div className="session-banner" role="alert">
+            <span>
+              Đang có phiên làm việc lúc {formatSessionDateTime(pendingSession.savedAt)}, {pendingSession.files.length} file. Giữ phiên cũ hay thay bằng phiên mới?
+            </span>
+            <div className="session-banner-actions">
+              <button type="button" onClick={handleKeepOldSession}>
+                Giữ phiên cũ
+              </button>
+              <button type="button" onClick={handleReplaceWithNewSession}>
+                Thay bằng phiên mới
+              </button>
+            </div>
+          </div>
+        )}
+        {hasFiles && (
+          <div className="session-bar">
+            <div className="session-bar-head">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={saveEnabled}
+                  onChange={(e) => handleToggleSave(e.target.checked)}
+                />
+                Lưu phiên trên máy này
+              </label>
+              {saveEnabled && saveState.kind === 'saved' && saveState.version === filesVersion && (
+                <span className="muted">Đã lưu lúc {formatSessionTime(saveState.savedAt)}</span>
+              )}
+              {saveEnabled && saveState.kind === 'pending' && <span className="muted">Đang lưu…</span>}
+            </div>
+            <p className="muted">Dữ liệu chỉ nằm trong trình duyệt này, tự xóa sau 7 ngày. Đừng bật trên máy dùng chung.</p>
+            {preserveOldSession && (
+              <p className="muted">Đang giữ phiên cũ nên phiên này không tự lưu.</p>
+            )}
+            {(saveState.kind === 'error' || saveState.kind === 'conflict') && (
+              <p className="error" role="alert">
+                {saveState.message}
+              </p>
+            )}
+          </div>
+        )}
         {!hasFiles && <p className="foot-note">File được xử lý ngay trên máy bạn.</p>}
         {progressList.length > 0 && (
           <div className="progress">
@@ -116,8 +381,9 @@ function ConvertTab() {
         <ReportPanel
           files={ok}
           extraActions={files.length === 1 && ok.length === 1 && ok[0].file ? <MarkdownButton file={ok[0].file} /> : undefined}
-          onClear={() => setFiles([])}
+          onClear={clearAllFiles}
           onFilesChange={handleFilesChange}
+          sessionSaved={sessionSaved}
         />
       )}
 
@@ -136,7 +402,7 @@ function ConvertTab() {
               <button
                 type="button"
                 className="link danger"
-                onClick={() => setFiles(files.filter((x) => x.id !== f.id))}
+                onClick={() => removeFile(f.id)}
               >
                 Xóa
               </button>

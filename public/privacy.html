@@ -67,12 +67,18 @@
   </head>
   <body>
     <h1>Chính sách bảo mật</h1>
-    <p>Áp dụng cho website <b>DocSheet</b> (công cụ chuyển bảng trong file Word sang Excel / Google Sheet và so sánh danh sách). Cập nhật: 28/11/2026.</p>
+    <p>Áp dụng cho website <b>DocSheet</b> (công cụ chuyển bảng trong file Word sang Excel / Google Sheet và so sánh danh sách). Cập nhật: 22/12/2026.</p>
 
     <h2>1. Xử lý file</h2>
-    <p>File Word (.docx), PDF (.pdf, kể cả nhận dạng chữ OCR từ ảnh scan) và Excel (.xlsx) bạn chọn được đọc và xử lý <b>hoàn toàn ngay trong trình duyệt của bạn</b>. Website không tải file lên máy chủ, không lưu và không gửi nội dung file cho bên thứ ba.</p>
+    <p>File Word (.docx), PDF (.pdf, kể cả nhận dạng chữ OCR từ ảnh scan), ảnh và Excel (.xlsx) bạn chọn được đọc và xử lý <b>hoàn toàn ngay trong trình duyệt của bạn</b>. Website không tải file lên máy chủ và không gửi nội dung file cho bên thứ ba.</p>
 
-    <h2>2. Dữ liệu Google</h2>
+    <h2>2. Lưu cục bộ trên trình duyệt</h2>
+    <ul>
+      <li><b>Phiên làm việc (mặc định tắt):</b> chỉ khi bạn bật <b>"Lưu phiên trên máy này"</b>, file đã mở và phần đã sửa mới được lưu ngay trong trình duyệt của bạn (IndexedDB). Dữ liệu tự xóa sau 7 ngày, không gửi lên máy chủ, và bạn có thể xóa bất cứ lúc nào (bỏ chọn, bấm "Xóa" hoặc "Xóa tất cả"). Không nên bật trên máy dùng chung.</li>
+      <li><b>Mẫu báo cáo và lỗi đã nhớ:</b> mẫu báo cáo tùy chỉnh và các lỗi OCR bạn chọn nhớ được lưu ngay trong trình duyệt của bạn (localStorage), không gửi lên máy chủ; bạn có thể xóa bất cứ lúc nào trong trang.</li>
+    </ul>
+
+    <h2>3. Dữ liệu Google</h2>
     <p>Chỉ khi bạn bấm <b>"Đẩy lên Google Sheet"</b>, website mới yêu cầu đăng nhập Google với quyền <code>https://www.googleapis.com/auth/drive.file</code>. Quyền này chỉ cho phép website tạo và ghi vào <b>những file do chính website tạo ra</b> trong Google Drive của bạn; website không xem, đọc hay sửa bất kỳ file nào khác.</p>
     <ul>
       <li>Dữ liệu được gửi thẳng từ trình duyệt của bạn tới Google Sheets API để tạo bảng tính mới trong Drive của bạn.</li>
@@ -81,13 +87,13 @@
       <li>Việc sử dụng dữ liệu nhận từ Google API tuân theo <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, bao gồm các yêu cầu Limited Use.</li>
     </ul>
 
-    <h2>3. Thu hồi quyền</h2>
+    <h2>4. Thu hồi quyền</h2>
     <p>Bạn có thể thu hồi quyền của website bất cứ lúc nào tại <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. Các bảng tính đã tạo vẫn thuộc Drive của bạn; bạn có thể xóa như file bình thường.</p>
 
-    <h2>4. Cookie và theo dõi</h2>
+    <h2>5. Cookie và theo dõi</h2>
     <p>Website không dùng cookie quảng cáo hay công cụ theo dõi người dùng.</p>
 
-    <h2>5. Liên hệ</h2>
+    <h2>6. Liên hệ</h2>
     <p>Mọi câu hỏi về chính sách này, vui lòng liên hệ qua email hỗ trợ hiển thị trên màn hình đăng nhập Google của ứng dụng.</p>
 
     <p><a href="/">← Về trang chính</a></p>

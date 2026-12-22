@@ -13,6 +13,8 @@ Trên trang web, file được xử lý ngay trong trình duyệt, không tải 
 | Bảng | Lọc và sắp xếp | Chọn Thẩm phán, Loại án, Năm thụ lý hoặc Sắp xếp trước khi tải | File chỉ gồm hồ sơ đang hiển thị |
 | Bảng | Kiểm tra dữ liệu | Mở mục **Kiểm tra dữ liệu** | Danh sách ô thiếu số thụ lý, ngày sai, trùng số, OCR kém chắc chắn |
 | Bảng, Ảnh | Sửa ô kèm ảnh gốc | Bấm vào một ô hoặc một dòng lỗi, sửa, bấm **Lưu và xem ô tiếp** | Báo cáo và thống kê tính lại ngay |
+| Bảng, Ảnh | Sửa hàng loạt lỗi đọc giống nhau | Sửa một ô, bấm **Xem** ở dòng "Còn … ô có …", chọn các ô cần sửa | Các ô đã chọn được sửa cùng lúc, có **Hoàn tác** |
+| Bảng | Lưu phiên làm việc | Đánh dấu **Lưu phiên trên máy này**; lần sau bấm **Mở lại** | File và phần đã sửa còn nguyên trong 7 ngày |
 | Bảng | Chuyển Word, PDF sang Markdown | Bấm **Tải Markdown** ở file cần chuyển | `.md` có tiêu đề, đoạn văn và bảng |
 | Bảng | Chuyển PDF sang Word | Thả file `.pdf` (kể cả bản scan), bấm **PDF sang Word** | `.docx` sửa được, có đoạn văn và bảng thật |
 | Bảng | Đẩy lên Google Sheet | Bấm **Đẩy lên Google Sheet**, đăng nhập Google | Một Google Sheet mới trong Drive của bạn |
@@ -25,6 +27,7 @@ Trên trang web, file được xử lý ngay trong trình duyệt, không tải 
 | Ảnh | Đọc chữ trong ảnh | Thả ảnh, bấm **Đọc chữ**, sửa nếu cần, bấm **Tải Markdown** hoặc **Chép** | Một file `.md` theo thứ tự ảnh |
 | Ảnh | Lấy bảng trong ảnh | Thả ảnh các trang theo thứ tự, bấm **Lấy bảng ra Excel** | Báo cáo như tab Bảng; bảng tràn trang được nối lại |
 | PDF | Tách, gộp, xoay, xóa trang | Thả một hay nhiều PDF, sắp xếp trang, bấm **Tải PDF** hoặc **Tách trang đã chọn** | PDF mới, file gốc không đổi |
+| PDF | Chuyển Word sang PDF trên web | Chọn **Word sang PDF**, thả file `.docx`, bấm **Lưu thành PDF** | Hộp thoại in mở ra, chọn lưu dưới dạng PDF |
 | Công cụ trên máy | Chuyển Word sang PDF hàng loạt | Bấm đúp `tools\Word sang PDF.cmd`, chọn thư mục | PDF cùng tên, nằm cạnh file Word |
 
 ## Vài thao tác thường dùng
@@ -36,7 +39,16 @@ Trên trang web, file được xử lý ngay trong trình duyệt, không tải 
 3. So chữ trong ô với ảnh gốc phía trên, sửa nếu sai, bấm **Lưu và xem ô tiếp** (hoặc Ctrl+Enter).
 4. Hết ô cần xem thì bấm **Tải Excel**.
 
-Các sửa đổi chỉ nằm trên trang đang mở. Nếu đóng tab khi chưa tải báo cáo, trình duyệt sẽ hỏi lại; vẫn đóng thì mất phần đã sửa.
+Khi bạn sửa một lỗi đọc sai mà còn ô khác giống vậy, trang sẽ đề nghị sửa cùng lúc. Trang không tự sửa: ô nào giống hệt được chọn sẵn, ô còn lại bạn tự chọn. Chữ có số như số thụ lý, ngày tháng không bao giờ được đề nghị. Đánh dấu **Nhớ lỗi này cho lần sau** nếu muốn dùng lại; xem và xóa ở mục **Lỗi đã nhớ**.
+
+Nếu không bật lưu phiên, các sửa đổi chỉ nằm trên trang đang mở. Khi đóng tab mà chưa tải báo cáo, trình duyệt sẽ hỏi lại; vẫn đóng thì mất phần đã sửa.
+
+### Làm dở, hôm sau làm tiếp
+
+1. Ở tab **Bảng**, đánh dấu **Lưu phiên trên máy này** và đợi dòng **Đã lưu lúc**.
+2. Lần sau mở trang trên cùng máy, cùng trình duyệt, bấm **Mở lại**.
+
+File và phần đã sửa nằm trong trình duyệt của máy đó, tự xóa sau 7 ngày. Bỏ đánh dấu hoặc bấm **Xóa** là xóa ngay. Đừng bật trên máy dùng chung. Tab **Ảnh** chưa lưu phiên được.
 
 ### Theo dõi hạn xử lý
 
@@ -48,12 +60,18 @@ Hạn được cộng thẳng từ ngày ghi trong ô số thụ lý, không tr�
 
 ### Chuyển Word sang PDF
 
-Công cụ này chạy trên Windows và dùng Word đã cài trên máy, nên giữ đúng phông và ngắt trang. File không gửi đi đâu.
+Có hai cách:
 
-1. Bấm đúp `tools\Word sang PDF.cmd` rồi chọn thư mục, hoặc kéo file, thư mục Word thả lên nó.
-2. Đợi đến dòng **Tóm tắt**.
+| | Trên web | Công cụ trên máy Windows |
+|---|---|---|
+| Giống bản Word | Gần giống, chỗ ngắt trang có thể lệch | Đúng như Word xuất ra |
+| Cần cài Word | Không | Có |
+| Số file | Từng file `.docx` | Cả thư mục, nhận cả `.doc`, `.rtf` |
+| Hợp với | Xem nhanh, gửi nội bộ | Văn bản để nộp, ký, lưu |
 
-Công cụ nhận `.docx`, `.doc`, `.rtf`. File gốc không đổi. PDF đã có sẵn thì được bỏ qua: muốn tạo lại, hãy xóa PDF cũ trước. Thư mục con không được quét. Muốn chép công cụ sang máy khác, chép cả hai file `Word sang PDF.cmd` và `word-sang-pdf.ps1`.
+**Trên web:** tab **PDF**, chọn **Word sang PDF**, thả file, bấm **Lưu thành PDF**. Trong hộp thoại in, chọn lưu dưới dạng PDF. Nếu thấy ngày giờ hoặc địa chỉ trang ở mép giấy, bỏ chọn Đầu trang và chân trang. Nên dùng Chrome hoặc Edge.
+
+**Trên máy:** bấm đúp `tools\Word sang PDF.cmd` rồi chọn thư mục, hoặc kéo file, thư mục Word thả lên nó, đợi đến dòng **Tóm tắt**. File gốc không đổi. PDF đã có sẵn thì được bỏ qua: muốn tạo lại, hãy xóa PDF cũ trước. Thư mục con không được quét. Muốn chép sang máy khác, chép cả hai file `Word sang PDF.cmd` và `word-sang-pdf.ps1`.
 
 ### Tách vài trang khỏi PDF
 

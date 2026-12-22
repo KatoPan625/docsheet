@@ -8,7 +8,23 @@ import { groupFiles } from '../merge/merge'
 import { ChevronIcon, ExportButtons, MultiPick, SheetList } from '../ui'
 import type { CropSource } from './cellCrop'
 import { CellEditor, type CellEditorTarget } from './CellEditor'
+import { CorrectionDialog } from './CorrectionDialog'
+import {
+  addRememberedRule,
+  applyRule,
+  correctionOf,
+  CORRECTIONS_CHANGE_EVENT,
+  CORRECTIONS_STORAGE_KEY,
+  describeMatchCell,
+  findSimilar,
+  loadRememberedRules,
+  removeRememberedRule,
+  saveRememberedRules,
+  type CorrectionRule,
+  type SimilarMatch,
+} from './corrections'
 import { buildReport, type Issue, type SortKey, type View } from './report'
+import './review.css'
 import { TemplateEditor } from './TemplateEditor'
 import { useTemplate } from './useTemplate'
 
@@ -39,6 +55,25 @@ interface FlaggedCell extends CellRef {
 
 const ALL: View = { judges: [], caseTypes: [], years: [], sort: 'original', infoCols: true }
 const todayIso = () => new Date().toLocaleDateString('sv-SE')
+const MAX_SUGGESTIONS = 5
+const ruleKey = (r: CorrectionRule) => `${r.from}\0${r.to}`
+
+interface SessionRuleEntry {
+  rule: CorrectionRule
+  exactCellText: string
+}
+
+interface ReviewTarget {
+  key: string
+  rule: CorrectionRule
+  exactCellText?: string
+}
+
+interface UndoState {
+  count: number
+  previousFiles: Converted[]
+  filesSignature: string
+}
 
 function columnLabelOf(sheet: Sheet, col: number): string {
   const name = sheet.headerRows
@@ -126,12 +161,14 @@ export function ReportPanel({
   extraActions,
   onClear,
   onFilesChange,
+  sessionSaved = false,
 }: {
   files: Converted[]
   title?: string
   extraActions?: ReactNode
   onClear: () => void
   onFilesChange?: (next: Converted[]) => void
+  sessionSaved?: boolean
 }) {
   const [view, setView] = useState<View>(() => ({ ...ALL, asOf: todayIso() }))
   const [activeCell, setActiveCell] = useState<CellRef | null>(null)
@@ -139,8 +176,15 @@ export function ReportPanel({
   const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false)
   const [docxBusy, setDocxBusy] = useState(false)
   const [docxErr, setDocxErr] = useState('')
+  const [rememberedRules, setRememberedRules] = useState<CorrectionRule[]>(() => loadRememberedRules())
+  const [sessionRules, setSessionRules] = useState<SessionRuleEntry[]>([])
+  const [dismissedKeys, setDismissedKeys] = useState<Set<string>>(() => new Set())
+  const [reviewTarget, setReviewTarget] = useState<ReviewTarget | null>(null)
+  const [reviewSeq, setReviewSeq] = useState(0)
+  const [undoState, setUndoState] = useState<UndoState | null>(null)
   const mountedRef = useRef(true)
   const returnFocusRef = useRef<HTMLElement | null>(null)
+  const reviewReturnFocusRef = useRef<HTMLElement | null>(null)
   const { template } = useTemplate()
 
   useEffect(() => {
@@ -151,7 +195,21 @@ export function ReportPanel({
   }, [])
 
   useEffect(() => {
-    if (!hasUnsavedEdits) return
+    const syncRules = () => setRememberedRules(loadRememberedRules())
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === CORRECTIONS_STORAGE_KEY) syncRules()
+    }
+    window.addEventListener(CORRECTIONS_CHANGE_EVENT, syncRules)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener(CORRECTIONS_CHANGE_EVENT, syncRules)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [])
+
+  const warnBeforeUnload = hasUnsavedEdits && !sessionSaved
+  useEffect(() => {
+    if (!warnBeforeUnload) return
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault()
       e.returnValue = ''
@@ -160,7 +218,7 @@ export function ReportPanel({
     return () => {
       window.removeEventListener('beforeunload', onBeforeUnload)
     }
-  }, [hasUnsavedEdits])
+  }, [warnBeforeUnload])
 
   const { groups, warnings } = useMemo(() => groupFiles(files), [files])
   const report = useMemo(() => buildReport(groups, view, template), [groups, view, template])
@@ -232,14 +290,125 @@ export function ReportPanel({
     )
   }, [activeCell, activeSheetIdx, flaggedCells, activeMeta])
 
+  const filesSignature = files.map((f) => f.id).join(',')
+  const activeUndo = undoState && undoState.filesSignature === filesSignature ? undoState : null
+
+  const suggestions = useMemo(() => {
+    if (!onFilesChange) return []
+    const out: { key: string; rule: CorrectionRule; exactCellText?: string; matches: SimilarMatch[] }[] = []
+    const seen = new Set<string>()
+    for (const entry of sessionRules) {
+      const key = ruleKey(entry.rule)
+      if (seen.has(key) || dismissedKeys.has(key)) continue
+      seen.add(key)
+      const matches = findSimilar(files, entry.rule, { cellText: entry.exactCellText })
+      if (matches.length) out.push({ key, rule: entry.rule, exactCellText: entry.exactCellText, matches })
+      if (out.length >= MAX_SUGGESTIONS) return out
+    }
+    for (const rule of rememberedRules) {
+      const key = ruleKey(rule)
+      if (seen.has(key) || dismissedKeys.has(key)) continue
+      seen.add(key)
+      const matches = findSimilar(files, rule)
+      if (matches.length) out.push({ key, rule, matches })
+      if (out.length >= MAX_SUGGESTIONS) return out
+    }
+    return out
+  }, [onFilesChange, sessionRules, rememberedRules, dismissedKeys, files])
+
+  const reviewItems = useMemo(() => {
+    if (!reviewTarget) return []
+    const matches = findSimilar(
+      files,
+      reviewTarget.rule,
+      reviewTarget.exactCellText !== undefined ? { cellText: reviewTarget.exactCellText } : undefined,
+    )
+    return matches.map((match) => ({ match, ...describeMatchCell(files, match) }))
+  }, [files, reviewTarget])
+
+  const restoreReviewFocus = () => {
+    const el = reviewReturnFocusRef.current
+    reviewReturnFocusRef.current = null
+    if (el && el.isConnected) requestAnimationFrame(() => el.focus())
+  }
+
+  const openReview = (s: { key: string; rule: CorrectionRule; exactCellText?: string }, trigger?: HTMLElement) => {
+    if (trigger) reviewReturnFocusRef.current = trigger
+    setReviewTarget({ key: s.key, rule: s.rule, exactCellText: s.exactCellText })
+    setReviewSeq((n) => n + 1)
+  }
+
+  const closeReview = () => {
+    setReviewTarget(null)
+    restoreReviewFocus()
+  }
+
+  const dismissSuggestion = (key: string) => {
+    setDismissedKeys((prev) => {
+      const next = new Set(prev)
+      next.add(key)
+      return next
+    })
+  }
+
+  const handleApplyCorrection = (selected: SimilarMatch[], remember: boolean) => {
+    if (!reviewTarget) return
+    if (remember) {
+      setRememberedRules(saveRememberedRules(addRememberedRule(rememberedRules, reviewTarget.rule)))
+    }
+    if (selected.length && onFilesChange) {
+      const previousFiles = files
+      const nextFiles = applyRule(files, selected)
+      onFilesChange(nextFiles)
+      setHasUnsavedEdits(true)
+      setUndoState({ count: selected.length, previousFiles, filesSignature })
+    }
+    dismissSuggestion(reviewTarget.key)
+    setReviewTarget(null)
+    restoreReviewFocus()
+  }
+
+  const handleUndo = () => {
+    if (!activeUndo || !onFilesChange) return
+    onFilesChange(activeUndo.previousFiles)
+    setUndoState(null)
+  }
+
   const handleSaveCell = (value: string, advance: boolean) => {
     if (!activeMeta || !activeCell || activeSheetIdx < 0 || !onFilesChange) {
       closeEditor()
       return
     }
+    const beforeValue =
+      files[activeMeta.origin.file]?.sections[activeMeta.origin.section]?.tables[activeMeta.origin.table]?.[
+        activeMeta.origin.row
+      ]?.[activeMeta.col] ?? ''
     const nextFiles = editCell(files, activeMeta.origin, activeMeta.col, value)
     onFilesChange(nextFiles)
     setHasUnsavedEdits(true)
+    setUndoState(null)
+
+    const rule = correctionOf(beforeValue, value)
+    if (rule) {
+      const found = findSimilar(nextFiles, rule, {
+        origin: activeMeta.origin,
+        col: activeMeta.col,
+        cellText: beforeValue,
+      })
+      if (found.length) {
+        const key = ruleKey(rule)
+        setDismissedKeys((prev) => {
+          if (!prev.has(key)) return prev
+          const next = new Set(prev)
+          next.delete(key)
+          return next
+        })
+        setSessionRules((prev) => [
+          ...prev.filter((e) => ruleKey(e.rule) !== key),
+          { rule, exactCellText: beforeValue },
+        ])
+      }
+    }
 
     if (!advance) {
       setActiveCell(null)
@@ -278,6 +447,10 @@ export function ReportPanel({
     }
     setHasUnsavedEdits(false)
     setActiveCell(null)
+    setReviewTarget(null)
+    setUndoState(null)
+    setSessionRules([])
+    setDismissedKeys(new Set())
     onClear()
   }
 
@@ -366,6 +539,34 @@ export function ReportPanel({
           {w}
         </p>
       ))}
+
+      {(activeUndo || suggestions.length > 0) && (
+        <div className="review-suggestions">
+          {activeUndo && (
+            <div className="review-suggestion-row" role="status">
+              <span>Đã sửa {activeUndo.count} ô</span>
+              <button type="button" onClick={handleUndo}>
+                Hoàn tác
+              </button>
+            </div>
+          )}
+          {suggestions.map((s) => (
+            <div key={s.key} className="review-suggestion-row">
+              <span>
+                Còn {s.matches.length} ô có “{s.rule.from}”. Xem và sửa thành “{s.rule.to}”?
+              </span>
+              <div className="session-banner-actions">
+                <button type="button" onClick={(e) => openReview(s, e.currentTarget)}>
+                  Xem
+                </button>
+                <button type="button" className="link" onClick={() => dismissSuggestion(s.key)}>
+                  Bỏ qua
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="filters">
         <MultiPick
@@ -479,6 +680,45 @@ export function ReportPanel({
           </div>
         )}
         <TemplateEditor />
+        {rememberedRules.length > 0 && (
+          <details className="settings-row">
+            <summary>
+              <span className="summary-main">
+                <span>Lỗi đã nhớ</span>
+                <span className="muted">{rememberedRules.length}</span>
+              </span>
+              <ChevronIcon />
+            </summary>
+            <div className="template-body">
+              <ul className="review-list">
+                {rememberedRules.map((r) => (
+                  <li key={ruleKey(r)} className="review-list-item">
+                    <span>
+                      “{r.from}” → “{r.to}”
+                    </span>
+                    <button
+                      type="button"
+                      className="link danger"
+                      aria-label={`Xóa lỗi ${r.from}`}
+                      onClick={() => setRememberedRules(saveRememberedRules(removeRememberedRule(rememberedRules, r.from)))}
+                    >
+                      Xóa
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div>
+                <button
+                  type="button"
+                  className="link danger"
+                  onClick={() => setRememberedRules(saveRememberedRules([]))}
+                >
+                  Xóa hết
+                </button>
+              </div>
+            </div>
+          </details>
+        )}
       </div>
 
       <SheetList
@@ -499,6 +739,13 @@ export function ReportPanel({
         onSaveAndNext={(val) => handleSaveCell(val, true)}
         onSkip={handleSkipCell}
         onClose={closeEditor}
+      />
+      <CorrectionDialog
+        rule={reviewTarget?.rule ?? null}
+        items={reviewItems}
+        sessionKey={reviewTarget ? `${reviewSeq}:${reviewTarget.key}` : ''}
+        onApply={handleApplyCorrection}
+        onClose={closeReview}
       />
     </section>
   )

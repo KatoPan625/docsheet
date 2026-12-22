@@ -1045,6 +1045,21 @@ tr.mark-warn td {
 }
 
 /* PDF tab */
+.word-preview {
+  height: min(60vh, 680px);
+  margin-top: 16px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+
+.word-preview iframe {
+  display: block;
+  border: 0;
+  transform-origin: top left;
+}
+
 .pdf-range {
   display: flex;
   flex-wrap: wrap;
