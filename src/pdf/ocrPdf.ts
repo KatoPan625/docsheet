@@ -38,6 +38,7 @@ export interface OcrRenderablePage {
     canvasContext: CanvasRenderingContext2D
     viewport: unknown
     canvas?: HTMLCanvasElement
+    intent?: string
   }) => { promise: Promise<void> }
 }
 
@@ -258,7 +259,8 @@ export async function ocrPdfPage(page: OcrRenderablePage, ctxInfo: OcrPageContex
     if (!canvasCtx) throw new Error('Trình duyệt không hỗ trợ Canvas 2D cho OCR')
     canvasCtx.fillStyle = '#ffffff'
     canvasCtx.fillRect(0, 0, width, height)
-    await page.render({ canvasContext: canvasCtx, viewport: vp, canvas: pageCanvas }).promise
+    // intent: 'print' avoids pdfjs's requestAnimationFrame wait so OCR keeps running in background tabs
+    await page.render({ canvasContext: canvasCtx, viewport: vp, canvas: pageCanvas, intent: 'print' }).promise
     const rawRgba = canvasCtx.getImageData(0, 0, width, height).data
     gray = rgbaToGray(rawRgba, width, height)
   } finally {

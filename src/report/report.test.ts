@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { expect, it } from 'vitest'
 import { reportInfo } from '../docx/parseDocx'
+import { editCell } from '../merge/edit'
 import { groupFiles } from '../merge/merge'
-import { badDates, buildReport, type View } from './report'
+import { badDates, buildReport, unslashedDates, type View } from './report'
 import { caseTypeCode, detectRoles } from './template'
 
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
@@ -92,4 +93,115 @@ it('report signed by several judges: statistics use each row judge cell', () => 
     },
   ])
   expect(buildReport(g2, view).options.judges).toEqual(['Ngô Minh Khang', 'Phan Thị Bích'])
+})
+
+it('detects date-like strings missing slashes without matching valid dates or longer digits', () => {
+  expect(unslashedDates('05022025')).toEqual(['05022025'])
+  expect(unslashedDates('0502/2025')).toEqual(['0502/2025'])
+  expect(unslashedDates('05/022025')).toEqual(['05/022025'])
+  expect(unslashedDates('5/022025')).toEqual(['5/022025'])
+  expect(unslashedDates('15/42025')).toEqual(['15/42025'])
+  expect(unslashedDates('ngày05022025')).toEqual(['05022025'])
+  expect(unslashedDates('ngày0502/2025')).toEqual(['0502/2025'])
+  expect(unslashedDates('ngày05/022025')).toEqual(['05/022025'])
+  expect(unslashedDates('29022024 01011990 31122100')).toEqual(['29022024', '01011990', '31122100'])
+  expect(unslashedDates('ngày05022025 và 0603/2025, 07/042025')).toEqual(['05022025', '0603/2025', '07/042025'])
+
+  const ignored = [
+    '05/02/2025',
+    '16/4/2026',
+    '31022025',
+    '29022025',
+    '05132025',
+    '00022025',
+    '05/002025',
+    '05021989',
+    '05022101',
+    '12345678',
+    '20250205',
+    '105022025',
+    '050220251',
+    '0905022025',
+    '001095001234',
+    '10502/2025',
+    '0502/20251',
+    '105/022025',
+    '05/0220251',
+    '12/2025/TLST-DS',
+    '123/2025/TLST-DS',
+    '1205/2025/TLST-DS',
+  ]
+  for (const s of ignored) {
+    expect(unslashedDates(s), s).toEqual([])
+  }
+})
+
+it('warns on unconfirmed OCR cells with missing date slashes and never mutates cell text', () => {
+  const box = [{ page: 0, x: 1, y: 1, w: 20, h: 10 }]
+  const ocr = () => ({ conf: 92, src: box })
+  const baseFiles = [
+    {
+      name: 'scan-mau.pdf',
+      info: { judge: 'Phạm Văn Giả' },
+      sections: [
+        {
+          title: '1. Giải quyết',
+          tables: [
+            [
+              H,
+              ['1', '1/2025/TLST-DS ngày05022025', 'DS', 'vụ 1', 'Phạm Văn Giả'],
+              ['2', '2/2025/TLST-DS 0502/2025', 'DS', 'vụ 2', 'Phạm Văn Giả'],
+              ['3', '3/2025/TLST-DS 05/022025', 'DS', 'vụ 3', 'Phạm Văn Giả'],
+              ['4', '4/2025/TLST-DS ngày 05/02/2025', 'DS', 'vụ 4', 'Phạm Văn Giả'],
+              ['5', '5/2025/TLST-DS 105022025', 'DS', 'vụ 5', 'Phạm Văn Giả'],
+              ['6', '6/2025/TLST-DS 05022025', 'DS', 'vụ 6', 'Phạm Văn Giả'],
+            ],
+          ],
+          confs: [
+            [
+              [],
+              [undefined, ocr(), ocr(), ocr(), ocr()],
+              [undefined, ocr(), ocr(), ocr(), ocr()],
+              [undefined, ocr(), ocr(), ocr(), ocr()],
+              [undefined, ocr(), ocr(), ocr(), ocr()],
+              [undefined, ocr(), ocr(), ocr(), ocr()],
+              [undefined, undefined, ocr(), ocr(), ocr()],
+            ],
+          ],
+        },
+      ],
+    },
+    {
+      name: 'thuong-mau.docx',
+      info: { judge: 'Đỗ Thị Giả' },
+      sections: [
+        {
+          title: '1. Giải quyết',
+          tables: [[H, ['1', '7/2025/TLST-DS 05022025', 'DS', 'vụ 7', 'Đỗ Thị Giả']]],
+        },
+      ],
+    },
+  ]
+
+  const report = buildReport(groupFiles(baseFiles).groups, { ...view, infoCols: false })
+  const slashWarns = report.issues.filter((i) => i.msg.startsWith('Ngày có thể thiếu dấu gạch:'))
+  expect(slashWarns.map((i) => `${i.stt}|${i.level}|${i.msg}`)).toEqual([
+    '1|warn|Ngày có thể thiếu dấu gạch: 05022025',
+    '2|warn|Ngày có thể thiếu dấu gạch: 0502/2025',
+    '3|warn|Ngày có thể thiếu dấu gạch: 05/022025',
+  ])
+  // Never auto-fix cell values
+  expect(report.sheets[0].rows[3][1]).toBe('1/2025/TLST-DS ngày05022025')
+  expect(report.sheets[0].rows[4][1]).toBe('2/2025/TLST-DS 0502/2025')
+  expect(report.sheets[0].rows[5][1]).toBe('3/2025/TLST-DS 05/022025')
+
+  // Confirmed/edited OCR cells (conf cleared, src preserved) stop warning
+  const origin = { file: 0, section: 0, table: 0, row: 1 }
+  const confirmedSame = editCell(baseFiles, origin, 1, '1/2025/TLST-DS ngày05022025')
+  const confirmedFixed = editCell(confirmedSame, { ...origin, row: 2 }, 1, '2/2025/TLST-DS 05/02/2025')
+  const afterReport = buildReport(groupFiles(confirmedFixed).groups, { ...view, infoCols: false })
+  const afterSlashWarns = afterReport.issues.filter((i) => i.msg.startsWith('Ngày có thể thiếu dấu gạch:'))
+  expect(afterSlashWarns.map((i) => `${i.stt}|${i.msg}`)).toEqual([
+    '3|Ngày có thể thiếu dấu gạch: 05/022025',
+  ])
 })

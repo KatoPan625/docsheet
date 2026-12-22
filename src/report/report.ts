@@ -85,6 +85,20 @@ function calendarDate(year: number, month: number, day: number) {
   if (year > 0 && date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day) return date
 }
 
+const UNSLASHED_DATE = /(?<![\d/])(?:(\d{2})(\d{2})\/?(\d{4})|(\d{1,2})\/(\d{1,2})(\d{4}))(?![\d/])/g
+
+/** Date-like tokens missing at least one "/" (05022025, 0502/2025, 05/022025) that form a real date in 1990-2100. */
+export function unslashedDates(text: string): string[] {
+  const out: string[] = []
+  for (const m of text.matchAll(UNSLASHED_DATE)) {
+    const d = +(m[1] ?? m[4])
+    const mo = +(m[2] ?? m[5])
+    const y = +(m[3] ?? m[6])
+    if (y >= 1990 && y <= 2100 && calendarDate(y, mo, d)) out.push(m[0])
+  }
+  return out
+}
+
 export function deadlineOf(caseNoText: string, code: string, template: Template, asOf: string) {
   const rule = template.deadlines?.rules.find(r => r.code.toUpperCase() === code.toUpperCase())
   if (!rule) return
@@ -173,9 +187,14 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
       r.cells.forEach((text, c) => {
         const bad = badDates(text)
         if (bad.length) mark(row, c, 'error', `Ngày không hợp lệ: ${bad.join(', ')}`)
-        const conf = r.confs?.[c]?.conf
+        const ocr = r.confs?.[c]
+        const conf = ocr?.conf
         if (conf !== undefined && conf < 78 && text.trim()) {
           mark(row, c, 'warn', `OCR độ tin cậy thấp (${conf}%) — nên kiểm tra lại`)
+        }
+        if (ocr?.src && conf !== undefined) {
+          const missed = unslashedDates(text)
+          if (missed.length) mark(row, c, 'warn', `Ngày có thể thiếu dấu gạch: ${missed.join(', ')}`)
         }
       })
       if (f.caseNo) {
