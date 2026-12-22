@@ -10,6 +10,7 @@ import {
   type Section,
   type Table,
   type TableConfs,
+  type WordColumns,
 } from '../docx/parseDocx'
 
 export interface TextBox {
@@ -156,6 +157,8 @@ interface CellMetric {
 }
 
 interface TableCandidate {
+  widths: number[]
+  pageIndex: number
   top: number
   bottom: number
   left: number
@@ -627,7 +630,8 @@ function extractTables(page: PageLayout, pageIndex: number): { tables: TableCand
     if (!rows.length) continue
     let headerCount = rows.findIndex((r) => /^\d+\.?$/.test(r[0] ?? ''))
     if (headerCount < 0) headerCount = rows.length > 0 ? 1 : 0
-    tables.push({ top, bottom, left, right, rows, confs, spanRows, headerCount, rowMetrics })
+    const widths = xs.slice(1).map((x, i) => (x - xs[i]) / (right - left))
+    tables.push({ top, bottom, left, right, rows, confs, spanRows, headerCount, rowMetrics, widths, pageIndex })
   }
 
   tables.sort((a, b) => a.top - b.top || a.left - b.left)
@@ -635,6 +639,16 @@ function extractTables(page: PageLayout, pageIndex: number): { tables: TableCand
 }
 
 interface TextLine {
+  boxes: TextBox[]
+  columns?: WordColumns
+  firstLine?: number
+  left: number
+  right: number
+  height: number
+  split: boolean
+  para?: number
+  center?: boolean
+  joinNext?: boolean
   y: number
   text: string
   bold: boolean
@@ -671,9 +685,82 @@ function groupOutsideLines(items: TextBox[], used: Set<number>): TextLine[] {
       const bold = nonSpace.length > 0 && nonSpace.every((b) => b.bold)
       const y = g.reduce((s, b) => s + b.y + b.h / 2, 0) / g.length
       const ocr = nonSpace.length > 0 && nonSpace.every((b) => b.conf !== undefined)
-      return { y, text, bold, ocr }
+      nonSpace.sort((a, b) => a.x - b.x)
+      const height = nonSpace.reduce((sum, b) => sum + b.h, 0) / nonSpace.length
+      const left = nonSpace[0].x
+      const right = Math.max(...nonSpace.map(b => b.x + b.w))
+      const split = nonSpace.some((b, i) => i > 0 && b.x - nonSpace[i - 1].x - nonSpace[i - 1].w > 2 * height)
+      return { y, text, bold, ocr, left, right, height, split, boxes: nonSpace, para: nonSpace[0].para }
     })
     .filter((l) => l.text.length > 0)
+}
+
+const listStart = /^(?:[-–—+*•▪◦●]|\(?(?:\d+|[a-zđ]|[ivxlcdm]+)[.)]|\d+\s)/iu
+
+// Follow a shared gutter even when one column wraps on a different baseline.
+function markColumns(lines: TextLine[], left: number, right: number) {
+  for (const [i, line] of lines.entries()) {
+    if (!line.split || line.columns) continue
+    let lo = 0, hi = 0
+    for (let j = 1; j < line.boxes.length; j++) {
+      const prev = line.boxes[j - 1]
+      const x = line.boxes[j].x
+      if (x - prev.x - prev.w > hi - lo) {
+        lo = prev.x + prev.w
+        hi = x
+      }
+    }
+    let end = i
+    for (; end < lines.length; end++) {
+      const row = lines[end]
+      if (end > i && row.y - lines[end - 1].y > 2.5 * line.height) break
+      // Intersect gaps across rows. A longer line can move the midpoint.
+      if (!row.split && Math.abs(row.left + row.right - left - right) <= row.height) break
+      let start = lo, bestLeft = lo, bestRight = lo
+      for (let k = 0; k <= row.boxes.length; k++) {
+        const box = row.boxes[k]
+        const stop = Math.min(box?.x ?? hi, hi)
+        if (stop - start > bestRight - bestLeft) {
+          bestLeft = start
+          bestRight = stop
+        }
+        if (stop === hi) break
+        start = Math.max(start, box.x + box.w)
+      }
+      if (bestRight - bestLeft < line.height) break
+      lo = bestLeft
+      hi = bestRight
+    }
+    if (end - i < 2) continue
+    const cut = (lo + hi) / 2
+    const columns: WordColumns = { left: [], right: [], fraction: (cut - left) / (right - left) }
+    for (const row of lines.slice(i, end)) {
+      row.columns = columns
+      for (const side of ['left', 'right'] as const) {
+        const boxes = row.boxes.filter(b => (b.x < cut) === (side === 'left'))
+        if (boxes.length) columns[side].push({ text: joinTextBoxes(boxes), bold: boxes.every(b => b.bold) })
+      }
+    }
+  }
+}
+
+function markParagraphs(lines: TextLine[], left: number, right: number) {
+  markColumns(lines, left, right)
+  const width = right - left
+  for (const line of lines) {
+    line.center = !line.split && line.left - left > line.height && Math.abs(line.left + line.right - left - right) <= line.height
+  }
+  for (const [i, line] of lines.entries()) {
+    const next = lines[i + 1]
+    const h = line.height
+    if (!next || line.columns || next.columns || line.center || next.center || line.split || next.split || line.bold !== next.bold) continue
+    if (line.para !== next.para || Math.abs(next.height - h) > h * 0.25 || next.y - line.y > 1.8 * h) continue
+    if (listStart.test(line.text) || listStart.test(next.text) || /[.!?…:;]$/.test(line.text)) continue
+    const indent = line.left - next.left
+    if (indent < -h * 0.35 || line.right - line.left < width * 0.55 || right - line.right > 1.5 * h) continue
+    if (indent > h * 0.35) line.firstLine = indent
+    line.joinNext = true
+  }
 }
 
 function isPageNumber(line: TextLine, pageHeight: number): boolean {
@@ -745,13 +832,14 @@ function rowsMatch(a: Table, b: Table, count: number, fuzzy: boolean): boolean {
 const OCR_NUMBERED = /^\s*(\d{1,2})\s+(?=\p{Lu})/u
 
 function lineToItem(line: TextLine): Item {
-  const { text, bold, ocr } = line
-  if (!text || text.length > 150) return { kind: 'p', text }
+  const { text, bold, ocr, center, joinNext } = line
+  const paragraph = { kind: 'p' as const, text, bold, center, joinNext, firstLine: line.firstLine, right: line.right }
+  if (!text || text.length > 150) return paragraph
   if (ROMAN.test(text)) return { kind: 'h', h: { level: 1, title: text } }
   if ((bold || ocr) && ARABIC.test(text)) return { kind: 'h', h: { level: 2, title: text } }
   // OCR often drops the dot of "1. Danh sách …": accept "1 Danh sách …" and put the dot back
   if (ocr && OCR_NUMBERED.test(text)) return { kind: 'h', h: { level: 2, title: text.replace(OCR_NUMBERED, '$1. ') } }
-  return { kind: 'p', text }
+  return paragraph
 }
 
 /** Extract ordered text lines (outside and inside tables) for report header detection. */
@@ -783,6 +871,11 @@ export function extractPageLines(pages: PageLayout[]): string[] {
 
 /** Convert extracted PDF page layouts into unified Item stream for buildSections. */
 export function pagesToItems(pages: PageLayout[]): Item[] {
+  return layoutPages(pages).items
+}
+
+export function layoutPages(pages: PageLayout[]) {
+  let margins: { left: number; right: number; top: number; bottom: number } | undefined
   const pageTables: TableCandidate[][] = []
   const rawLines: TextLine[][] = []
 
@@ -808,6 +901,25 @@ export function pagesToItems(pages: PageLayout[]): Item[] {
       ...pageTables[p].map((table): Block => ({ kind: 'table', y: table.top, table })),
     ]
     blocks.sort((a, b) => a.y - b.y)
+    const page = pages[p]
+    let left = page.width, right = 0, top = page.height, bottom = 0
+    for (const block of blocks) {
+      const b = block.kind === 'line' ? block.line : block.table
+      left = Math.min(left, b.left)
+      right = Math.max(right, b.right)
+      top = Math.min(top, 'top' in b ? b.top : b.y - b.height / 2)
+      bottom = Math.max(bottom, 'bottom' in b ? b.bottom : b.y + b.height / 2)
+    }
+    if (!p && blocks.length) margins = { left, right: page.width - right, top, bottom: page.height - bottom }
+    let lines: TextLine[] = []
+    for (const block of blocks) {
+      if (block.kind === 'line') lines.push(block.line)
+      else {
+        markParagraphs(lines, left, right)
+        lines = []
+      }
+    }
+    markParagraphs(lines, left, right)
     if (p) rawBlocks.push({ kind: 'break' })
     rawBlocks.push(...blocks)
   }
@@ -828,6 +940,7 @@ export function pagesToItems(pages: PageLayout[]): Item[] {
     }
     if (blk.kind === 'line') {
       const item = lineToItem(blk.line)
+      if (blk.line.columns) item.columns = blk.line.columns
       if (item.kind !== 'p' || item.text) lastTable = null
       items.push(item)
       continue
@@ -899,7 +1012,10 @@ export function pagesToItems(pages: PageLayout[]): Item[] {
       }
     }
 
-    const entry = { kind: 't' as const, rows: t.rows, confs: t.confs, spanRows: t.spanRows }
+    const entry = {
+      kind: 't' as const, rows: t.rows, confs: t.confs, spanRows: t.spanRows,
+      widths: t.widths, pageIndex: t.pageIndex,
+    }
     items.push(entry)
     lastTable = {
       rows: entry.rows,
@@ -910,7 +1026,7 @@ export function pagesToItems(pages: PageLayout[]): Item[] {
     }
   }
 
-  return items
+  return { items, margins }
 }
 
 /** Parse PDF page layouts into sections and report header info. */

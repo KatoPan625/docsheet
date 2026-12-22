@@ -54,10 +54,18 @@ export interface HeadingInfo {
   title: string
 }
 
-export type Item =
+export type ColumnLine = { text: string; bold: boolean }
+export interface WordColumns {
+  left: ColumnLine[]
+  right: ColumnLine[]
+  fraction: number
+}
+
+export type Item = (
   | { kind: 'h'; h: HeadingInfo }
-  | { kind: 'p'; text: string }
-  | { kind: 't'; rows: Table; spanRows: Set<number>; confs?: TableConfs }
+  | { kind: 'p'; text: string; joinNext?: boolean; bold?: boolean; center?: boolean; firstLine?: number; right?: number }
+  | { kind: 't'; rows: Table; spanRows: Set<number>; confs?: TableConfs; widths?: number[]; pageIndex?: number }
+) & { columns?: WordColumns }
 
 function headingOf(p: Element, text: string): HeadingInfo | null {
   if (!text || text.length > 150 || text.includes('\n')) return null

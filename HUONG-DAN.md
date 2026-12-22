@@ -2,7 +2,7 @@
 
 Trang web: https://docsheet-vn.vercel.app
 
-File được xử lý ngay trong trình duyệt, không tải lên máy chủ. Dữ liệu chỉ rời máy khi bạn bấm **Đẩy lên Google Sheet**, và khi đó đi thẳng tới Google Drive của bạn.
+Trên trang web, file được xử lý ngay trong trình duyệt, không tải lên máy chủ. Dữ liệu chỉ rời máy khi bạn bấm **Đẩy lên Google Sheet**, và khi đó đi thẳng tới Google Drive của bạn.
 
 ## Bảng chức năng
 
@@ -14,6 +14,7 @@ File được xử lý ngay trong trình duyệt, không tải lên máy chủ. 
 | Bảng | Kiểm tra dữ liệu | Mở mục **Kiểm tra dữ liệu** | Danh sách ô thiếu số thụ lý, ngày sai, trùng số, OCR kém chắc chắn |
 | Bảng, Ảnh | Sửa ô kèm ảnh gốc | Bấm vào một ô hoặc một dòng lỗi, sửa, bấm **Lưu và xem ô tiếp** | Báo cáo và thống kê tính lại ngay |
 | Bảng | Chuyển Word, PDF sang Markdown | Bấm **Tải Markdown** ở file cần chuyển | `.md` có tiêu đề, đoạn văn và bảng |
+| Bảng | Chuyển PDF sang Word | Thả file `.pdf` (kể cả bản scan), bấm **Tải Word** | `.docx` sửa được, có đoạn văn và bảng thật |
 | Bảng | Đẩy lên Google Sheet | Bấm **Đẩy lên Google Sheet**, đăng nhập Google | Một Google Sheet mới trong Drive của bạn |
 | Bảng, Ảnh | Mẫu báo cáo riêng | Mở mục **Mẫu báo cáo**, sửa từ khóa tìm cột và mã loại án, bấm **Lưu** | Áp dụng cho các báo cáo trên máy này; xuất và nhập được `.json` |
 | So sánh | Hai danh sách | Chọn file A và B, chọn cột khóa, bấm **So sánh** | Người khớp, thiếu, trùng ở mỗi bên |
@@ -22,6 +23,7 @@ File được xử lý ngay trong trình duyệt, không tải lên máy chủ. 
 | Ảnh | Đọc chữ trong ảnh | Thả ảnh, bấm **Đọc chữ**, sửa nếu cần, bấm **Tải Markdown** hoặc **Chép** | Một file `.md` theo thứ tự ảnh |
 | Ảnh | Lấy bảng trong ảnh | Thả ảnh các trang theo thứ tự, bấm **Lấy bảng ra Excel** | Báo cáo như tab Bảng; bảng tràn trang được nối lại |
 | PDF | Tách, gộp, xoay, xóa trang | Thả một hay nhiều PDF, sắp xếp trang, bấm **Tải PDF** hoặc **Tách trang đã chọn** | PDF mới, file gốc không đổi |
+| Công cụ trên máy | Chuyển Word sang PDF hàng loạt | Bấm đúp `tools\Word sang PDF.cmd`, chọn thư mục | PDF cùng tên, nằm cạnh file Word |
 
 ## Vài thao tác thường dùng
 
@@ -33,6 +35,15 @@ File được xử lý ngay trong trình duyệt, không tải lên máy chủ. 
 4. Hết ô cần xem thì bấm **Tải Excel**.
 
 Các sửa đổi chỉ nằm trên trang đang mở. Đóng tab trước khi tải Excel là mất.
+
+### Chuyển Word sang PDF
+
+Công cụ này chạy trên Windows và dùng Word đã cài trên máy, nên giữ đúng phông và ngắt trang. File không gửi đi đâu.
+
+1. Bấm đúp `tools\Word sang PDF.cmd` rồi chọn thư mục, hoặc kéo file, thư mục Word thả lên nó.
+2. Đợi đến dòng **Tóm tắt**.
+
+Công cụ nhận `.docx`, `.doc`, `.rtf`. File gốc không đổi. PDF đã có sẵn thì được bỏ qua: muốn tạo lại, hãy xóa PDF cũ trước. Thư mục con không được quét. Muốn chép công cụ sang máy khác, chép cả hai file `Word sang PDF.cmd` và `word-sang-pdf.ps1`.
 
 ### Tách vài trang khỏi PDF
 
@@ -54,6 +65,7 @@ Khi có bản mới, hãy đóng hết các tab DocSheet rồi mở lại.
 
 - Không đọc được `.doc` cũ (mở bằng Word rồi lưu thành `.docx`), `.heic` (đổi sang JPG) và PDF có mật khẩu.
 - Bảng trong ảnh và bản scan phải có đường kẻ khung mới chuyển sang Excel được.
+- File Word chuyển từ PDF giữ chữ, bảng và bố cục chính; hình ảnh, con dấu, chữ ký, màu và phông gốc không được giữ. Bản scan phải soát lại chữ.
 - Chữ viết tay, ảnh mờ, bản scan nhiều đốm đọc kém.
 - Chữ ký số, mục lục và biểu mẫu của PDF gốc có thể mất sau khi tách hoặc gộp.
 - So sánh hai kỳ dựa vào số thụ lý, nên báo cáo phải có cột này.

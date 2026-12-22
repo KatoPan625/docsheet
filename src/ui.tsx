@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { baseName, download } from './download'
 import { sheetsToXlsx, type Mark, type Sheet } from './excel/xlsx'
 import { documentToMarkdown } from './extract/documentToMarkdown'
+import { documentToDocx } from './extract/documentToDocx'
+import type { ReadOptions } from './extract'
 import { googleConfigured, pushToGoogleSheet } from './google/sheets'
 
 export function Spinner() {
@@ -142,8 +144,18 @@ export function ExportButtons({
   )
 }
 
-/** Export a single .docx/.pdf file directly to Markdown using the original File. */
 export function MarkdownButton({ file }: { file: File }) {
+  const lower = file.name.toLowerCase()
+  if (!lower.endsWith('.docx') && !lower.endsWith('.pdf')) return null
+  return (
+    <>
+      <DocumentButton file={file} format="Markdown" />
+      {lower.endsWith('.pdf') && <DocumentButton file={file} format="Word" />}
+    </>
+  )
+}
+
+function DocumentButton({ file, format }: { file: File; format: 'Markdown' | 'Word' }) {
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   const [err, setErr] = useState('')
@@ -156,25 +168,25 @@ export function MarkdownButton({ file }: { file: File }) {
     }
   }, [])
 
-  const lower = file.name.toLowerCase()
-  if (!lower.endsWith('.docx') && !lower.endsWith('.pdf')) return null
-
   const run = async () => {
     if (busy) return
     setBusy(true)
     setErr('')
     setStatus('Đang đọc…')
     try {
-      const { markdown } = await documentToMarkdown(file, {
+      const opts: ReadOptions = {
         onProgress: (p) => {
           if (mountedRef.current) setStatus(p.detail)
         },
-      })
-      if (!mountedRef.current) return
-      download(
-        new Blob([markdown], { type: 'text/markdown;charset=utf-8' }),
-        `${baseName(file.name) || 'tai-lieu'}.md`,
-      )
+      }
+      const name = baseName(file.name) || 'tai-lieu'
+      if (format === 'Word') {
+        const { blob } = await documentToDocx(file, opts)
+        if (mountedRef.current) download(blob, `${name}.docx`)
+      } else {
+        const { markdown } = await documentToMarkdown(file, opts)
+        if (mountedRef.current) download(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }), `${name}.md`)
+      }
     } catch (e) {
       if (mountedRef.current) setErr((e as Error).message)
     } finally {
@@ -188,7 +200,7 @@ export function MarkdownButton({ file }: { file: File }) {
   return (
     <span className="md-btn-wrap">
       <button type="button" disabled={busy} onClick={run}>
-        {busy ? 'Đang tạo Markdown…' : 'Tải Markdown'}
+        {busy ? `Đang tạo ${format}…` : `Tải ${format}`}
       </button>
       {busy && status && (
         <span className="progress-row">

@@ -8,6 +8,7 @@ import { COURT_CONFIG } from './report/template'
 import { CORRUPT_NOTICE, STORAGE_KEY } from './report/templateStorage'
 
 const mocks = vi.hoisted(() => ({
+  documentToDocx: vi.fn<(file: File, opts?: unknown) => Promise<{ blob: Blob }>>(),
   download: vi.fn<(blob: Blob, name: string) => void>(),
   readDocument: vi.fn<(file: File, allowed?: string[], opts?: unknown) => Promise<DocResult>>(),
   readReportXlsx: vi.fn<(data: ArrayBuffer, template?: unknown) => Promise<DocResult>>(),
@@ -28,6 +29,8 @@ vi.mock('./extract', async (importOriginal) => {
 vi.mock('./excel/reportXlsx', () => ({
   readReportXlsx: mocks.readReportXlsx,
 }))
+
+vi.mock('./extract/documentToDocx', () => ({ documentToDocx: mocks.documentToDocx }))
 
 vi.mock('./extract/documentToMarkdown', () => ({
   documentToMarkdown: mocks.documentToMarkdown,
@@ -99,6 +102,7 @@ describe('App integrations (H2–H5)', () => {
     mocks.readDocument.mockReset()
     mocks.readReportXlsx.mockReset()
     mocks.documentToMarkdown.mockReset()
+    mocks.documentToDocx.mockReset()
     mocks.cropCellBoxes.mockReset()
     mocks.cropCellBoxes.mockResolvedValue(['data:image/png;base64,AAAA'])
     confirmSpy = vi.fn().mockReturnValue(true)
@@ -140,6 +144,7 @@ describe('App integrations (H2–H5)', () => {
     mocks.readDocument.mockResolvedValueOnce(makeDocResult('02/2026/TLST-HS'))
     mocks.documentToMarkdown.mockResolvedValueOnce({ markdown: '# Công văn mẫu' })
     await selectFiles(convertInput, [docxFile])
+    expect(container.textContent).not.toContain('Tải Word')
     const mdBtnSingle = getButton(container, 'Tải Markdown')
     await act(async () => {
       mdBtnSingle.click()
@@ -166,6 +171,27 @@ describe('App integrations (H2–H5)', () => {
       await new Promise((r) => setTimeout(r, 10))
     })
     expect(errorCard.textContent).toContain('Lỗi đọc Markdown giả lập')
+  })
+
+  it('offers Word beside Markdown for a tableless PDF and allows retry', async () => {
+    const input = container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
+    const file = new File([], 'mau.PDF')
+    mocks.readDocument.mockRejectedValueOnce(new Error('Không tìm thấy bảng'))
+    await selectFiles(input, [file])
+    expect(getButton(container, 'Tải Markdown')).toBeTruthy()
+    const button = getButton(container, 'Tải Word')
+    const blob = new Blob(['test'])
+    let finish!: (value: { blob: Blob }) => void
+    mocks.documentToDocx.mockRejectedValueOnce(new Error('Lỗi tạo Word'))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    await act(async () => button.click())
+    expect(container.textContent).toContain('Lỗi tạo Word')
+    await act(async () => button.click())
+    expect(getButton(container, 'Đang tạo Word…').disabled).toBe(true)
+    await act(async () => finish({ blob }))
+    expect(button.disabled).toBe(false)
+    expect(mocks.documentToDocx).toHaveBeenCalledWith(file, expect.any(Object))
+    expect(mocks.download).toHaveBeenCalledWith(blob, 'mau.docx')
   })
 
   it('H3: compares two report periods with multiple files, warnings, previews, and removal', async () => {

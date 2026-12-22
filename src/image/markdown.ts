@@ -35,7 +35,7 @@ function formatTable(rows: string[][], ocr: boolean): string | null {
   return [padRow(rows[0]), sep, ...rows.slice(1).map(padRow)].join('\n')
 }
 
-function nextMeaningfulItem(items: Item[], from: number): Item | undefined {
+export function nextMeaningfulItem(items: Item[], from: number): Item | undefined {
   for (let i = from; i < items.length; i++) {
     const it = items[i]
     if (it.kind === 'p' && !it.text.trim()) continue
@@ -46,7 +46,7 @@ function nextMeaningfulItem(items: Item[], from: number): Item | undefined {
   return undefined
 }
 
-function singleRowToText(item: Item): Item[] {
+export function singleRowToText(item: Item): Item[] {
   if (item.kind !== 't') return [item]
   const index = item.rows.findIndex((row) => row.some((s) => s.trim()))
   if (index < 0) return []
