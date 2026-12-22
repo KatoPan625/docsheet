@@ -9,6 +9,16 @@ interface CaseTypeDraft {
   labelsText: string
 }
 
+interface DeadlineRuleDraft {
+  code: string
+  amount: string
+  unit: 'day' | 'month'
+}
+
+const normCode = (s: string) => s.normalize('NFC').trim().toLocaleLowerCase('vi')
+
+const parseNum = (s: string) => (s.trim() === '' ? null : Number(s.trim()))
+
 const splitLines = (text: string) =>
   text
     .split('\n')
@@ -28,6 +38,13 @@ function toDraft(config: TemplateConfig) {
     caseType: config.columns.caseType.join('\n'),
     judge: config.columns.judge.join('\n'),
     caseTypes: config.caseTypes.map((ct) => ({ code: ct.code, labelsText: ct.labels.join(', ') })),
+    deadlineRules: (config.deadlines?.rules ?? []).map((r) => ({
+      code: r.code,
+      amount: String(r.amount),
+      unit: r.unit,
+    })),
+    warnDays: config.deadlines ? String(config.deadlines.warnDays) : '30',
+    excludeText: config.deadlines ? config.deadlines.exclude.join('\n') : '',
   }
 }
 
@@ -47,12 +64,18 @@ function TemplateForm({
   const [caseType, setCaseType] = useState(() => toDraft(initial).caseType)
   const [judge, setJudge] = useState(() => toDraft(initial).judge)
   const [caseTypes, setCaseTypes] = useState<CaseTypeDraft[]>(() => toDraft(initial).caseTypes)
+  const [deadlineRules, setDeadlineRules] = useState<DeadlineRuleDraft[]>(() => toDraft(initial).deadlineRules)
+  const [warnDays, setWarnDays] = useState(() => toDraft(initial).warnDays)
+  const [excludeText, setExcludeText] = useState(() => toDraft(initial).excludeText)
+  const [excludeTouched, setExcludeTouched] = useState(() => Boolean(initial.deadlines))
   const [msg, setMsg] = useState(initialMsg)
   const [err, setErr] = useState('')
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
+  const availableCodes = Array.from(new Set(caseTypes.map((ct) => ct.code.trim()).filter(Boolean)))
+
   const buildConfig = (): TemplateConfig => {
-    const candidate: TemplateConfig = {
+    const candidate: Record<string, unknown> = {
       name,
       columns: {
         caseNo: splitLines(caseNo),
@@ -63,6 +86,19 @@ function TemplateForm({
         code: ct.code,
         labels: splitLabels(ct.labelsText),
       })),
+      ...(deadlineRules.length > 0
+        ? {
+            deadlines: {
+              rules: deadlineRules.map((r) => ({
+                code: r.code,
+                amount: parseNum(r.amount),
+                unit: r.unit,
+              })),
+              warnDays: parseNum(warnDays),
+              exclude: splitLines(excludeText),
+            },
+          }
+        : {}),
     }
     return parseTemplateConfig(JSON.stringify(candidate))
   }
@@ -118,6 +154,19 @@ function TemplateForm({
     setCaseTypes((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)))
   }
 
+  const updateDeadlineRule = (idx: number, patch: Partial<DeadlineRuleDraft>) => {
+    setDeadlineRules((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)))
+  }
+
+  const addDeadlineRule = () => {
+    const used = new Set(deadlineRules.map((r) => normCode(r.code)))
+    const nextCode = availableCodes.find((c) => !used.has(normCode(c))) ?? availableCodes[0] ?? ''
+    if (deadlineRules.length === 0 && !excludeTouched && !excludeText.trim()) {
+      setExcludeText('tạm đình chỉ')
+    }
+    setDeadlineRules((prev) => [...prev, { code: nextCode, amount: '', unit: 'day' }])
+  }
+
   return (
     <div className="template-body">
       <label className="template-field">
@@ -170,6 +219,84 @@ function TemplateForm({
         <button type="button" onClick={() => setCaseTypes((prev) => [...prev, { code: '', labelsText: '' }])}>
           Thêm loại án
         </button>
+      </fieldset>
+      <fieldset className="template-types template-deadlines">
+        <legend>Hạn xử lý</legend>
+        <p className="muted">Tính từ ngày thụ lý. Hãy nhập thời hạn theo quy định đơn vị bạn áp dụng.</p>
+        {deadlineRules.map((rule, idx) => {
+          const codeOptions =
+            rule.code && !availableCodes.includes(rule.code) ? [...availableCodes, rule.code] : availableCodes
+          return (
+            <div key={idx} className="template-deadline-row">
+              <select
+                value={rule.code}
+                aria-label={`Mã loại án thời hạn dòng ${idx + 1}`}
+                onChange={(e) => updateDeadlineRule(idx, { code: e.target.value })}
+              >
+                {(!rule.code || !availableCodes.length) && <option value="">Chọn mã</option>}
+                {codeOptions.map((code) => (
+                  <option key={code} value={code}>
+                    {code}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                min={1}
+                max={3650}
+                step={1}
+                value={rule.amount}
+                placeholder="Số"
+                aria-label={`Số thời hạn dòng ${idx + 1}`}
+                onChange={(e) => updateDeadlineRule(idx, { amount: e.target.value })}
+              />
+              <select
+                value={rule.unit}
+                aria-label={`Đơn vị thời hạn dòng ${idx + 1}`}
+                onChange={(e) => updateDeadlineRule(idx, { unit: e.target.value as 'day' | 'month' })}
+              >
+                <option value="day">ngày</option>
+                <option value="month">tháng</option>
+              </select>
+              <button
+                type="button"
+                className="link danger"
+                aria-label={`Xóa thời hạn dòng ${idx + 1}`}
+                onClick={() => setDeadlineRules((prev) => prev.filter((_, i) => i !== idx))}
+              >
+                Xóa
+              </button>
+            </div>
+          )
+        })}
+        <button type="button" onClick={addDeadlineRule}>
+          Thêm thời hạn
+        </button>
+        <div className="template-deadline-opts">
+          <label className="template-field">
+            <span>Cảnh báo trước (ngày)</span>
+            <input
+              type="number"
+              min={0}
+              max={365}
+              step={1}
+              value={warnDays}
+              onChange={(e) => setWarnDays(e.target.value)}
+            />
+          </label>
+          <label className="template-field">
+            <span>Không tính với mục có chữ (mỗi dòng một cụm)</span>
+            <textarea
+              rows={2}
+              value={excludeText}
+              placeholder="Ví dụ: tạm đình chỉ"
+              onChange={(e) => {
+                setExcludeTouched(true)
+                setExcludeText(e.target.value)
+              }}
+            />
+          </label>
+        </div>
       </fieldset>
       <div className="actions">
         <button type="button" onClick={handleSave}>

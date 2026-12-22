@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ReportInfo, Section } from '../docx/parseDocx'
-import { baseName } from '../download'
+import { baseName, download } from '../download'
 import type { Sheet } from '../excel/xlsx'
 import type { OcrSummary } from '../extract'
 import { editCell } from '../merge/edit'
@@ -38,6 +38,7 @@ interface FlaggedCell extends CellRef {
 }
 
 const ALL: View = { judges: [], caseTypes: [], years: [], sort: 'original', infoCols: true }
+const todayIso = () => new Date().toLocaleDateString('sv-SE')
 
 function columnLabelOf(sheet: Sheet, col: number): string {
   const name = sheet.headerRows
@@ -132,19 +133,43 @@ export function ReportPanel({
   onClear: () => void
   onFilesChange?: (next: Converted[]) => void
 }) {
-  const [view, setView] = useState<View>(ALL)
+  const [view, setView] = useState<View>(() => ({ ...ALL, asOf: todayIso() }))
   const [activeCell, setActiveCell] = useState<CellRef | null>(null)
   const [editSeq, setEditSeq] = useState(0)
   const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false)
+  const [docxBusy, setDocxBusy] = useState(false)
+  const [docxErr, setDocxErr] = useState('')
+  const mountedRef = useRef(true)
   const returnFocusRef = useRef<HTMLElement | null>(null)
   const { template } = useTemplate()
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!hasUnsavedEdits) return
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload)
+    }
+  }, [hasUnsavedEdits])
 
   const { groups, warnings } = useMemo(() => groupFiles(files), [files])
   const report = useMemo(() => buildReport(groups, view, template), [groups, view, template])
   const errors = report.issues.filter((i) => i.level === 'error').length
   const warns = report.issues.length - errors
   const filtered = view.judges.length + view.caseTypes.length + view.years.length > 0
+  const hasDeadlineRules = Boolean(template.deadlines?.rules.length)
   const title = customTitle ?? (files.length > 1 ? `Tổng hợp ${files.length} file` : baseName(files[0].name))
+  const exportTitle = title + (filtered ? ' (đã lọc)' : '')
   const heading = customTitle ?? (files.length > 1 ? `Tổng hợp ${files.length} file` : files[0].name)
   const ocrFiles = files.filter((f) => f.ocr?.pagesOcred)
   const totalOcrPages = ocrFiles.reduce((s, f) => s + (f.ocr?.pagesOcred ?? 0), 0)
@@ -248,12 +273,30 @@ export function ReportPanel({
   }
 
   const handleClear = () => {
-    if (hasUnsavedEdits && !window.confirm('Bạn có thay đổi chưa xuất Excel/Google Sheet. Vẫn muốn xóa tất cả?')) {
+    if (hasUnsavedEdits && !window.confirm('Bạn có thay đổi chưa xuất báo cáo. Vẫn muốn xóa tất cả?')) {
       return
     }
     setHasUnsavedEdits(false)
     setActiveCell(null)
     onClear()
+  }
+
+  const downloadWordReport = async () => {
+    if (docxBusy) return
+    setDocxBusy(true)
+    setDocxErr('')
+    try {
+      const { reportToDocx } = await import('./reportDocx')
+      const blob = await reportToDocx(exportTitle, report.sheets)
+      if (mountedRef.current) {
+        download(blob, `${exportTitle}.docx`)
+        setHasUnsavedEdits(false)
+      }
+    } catch (e) {
+      if (mountedRef.current) setDocxErr((e as Error).message)
+    } finally {
+      if (mountedRef.current) setDocxBusy(false)
+    }
   }
 
   const sessionKey = activeCell ? `${editSeq}:${activeCell.sheetName}:${activeCell.row}:${activeCell.col}` : ''
@@ -269,18 +312,41 @@ export function ReportPanel({
               <button
                 type="button"
                 className="link"
-                onClick={() => setView({ ...ALL, sort: view.sort, infoCols: view.infoCols })}
+                onClick={() => setView({ ...ALL, sort: view.sort, infoCols: view.infoCols, asOf: view.asOf })}
               >
                 Bỏ lọc
               </button>
             )}
             {onFilesChange && <span> · Bấm hoặc Enter vào ô để sửa</span>}
           </p>
+          {hasDeadlineRules && (
+            <p className="report-deadlines">
+              <span className={report.deadlines.overdue > 0 ? 'error' : undefined}>
+                <b>{report.deadlines.overdue}</b> hồ sơ quá hạn
+              </span>
+              {', '}
+              <span className={report.deadlines.soon > 0 ? 'warn' : undefined}>
+                <b>{report.deadlines.soon}</b> hồ sơ sắp đến hạn
+              </span>
+            </p>
+          )}
         </div>
         <div className="report-export-bar">
           <ExportButtons
-            title={title + (filtered ? ' (đã lọc)' : '')}
+            title={exportTitle}
             sheets={report.sheets}
+            afterExcel={
+              <span className="md-btn-wrap">
+                <button type="button" disabled={docxBusy} onClick={() => void downloadWordReport()}>
+                  {docxBusy ? 'Đang tạo báo cáo Word…' : 'Tải báo cáo Word'}
+                </button>
+                {docxErr && (
+                  <span className="error" role="alert">
+                    {docxErr}
+                  </span>
+                )}
+              </span>
+            }
             onExported={() => setHasUnsavedEdits(false)}
           />
           {extraActions}
@@ -337,6 +403,16 @@ export function ReportPanel({
           />
           Thêm cột Thẩm phán / Đơn vị
         </label>
+        {hasDeadlineRules && (
+          <label className="check">
+            Tính đến ngày
+            <input
+              type="date"
+              value={view.asOf ?? todayIso()}
+              onChange={(e) => setView((prev) => ({ ...prev, asOf: e.target.value || todayIso() }))}
+            />
+          </label>
+        )}
       </div>
 
       <div className="settings-group">

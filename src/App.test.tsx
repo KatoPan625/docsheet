@@ -9,6 +9,7 @@ import { CORRUPT_NOTICE, STORAGE_KEY } from './report/templateStorage'
 
 const mocks = vi.hoisted(() => ({
   documentToDocx: vi.fn<(file: File, opts?: unknown) => Promise<{ blob: Blob }>>(),
+  reportToDocx: vi.fn<(title: string, sheets: unknown[], opts?: unknown) => Promise<Blob>>(),
   download: vi.fn<(blob: Blob, name: string) => void>(),
   readDocument: vi.fn<(file: File, allowed?: string[], opts?: unknown) => Promise<DocResult>>(),
   readReportXlsx: vi.fn<(data: ArrayBuffer, template?: unknown) => Promise<DocResult>>(),
@@ -31,6 +32,8 @@ vi.mock('./excel/reportXlsx', () => ({
 }))
 
 vi.mock('./extract/documentToDocx', () => ({ documentToDocx: mocks.documentToDocx }))
+
+vi.mock('./report/reportDocx', () => ({ reportToDocx: mocks.reportToDocx }))
 
 vi.mock('./extract/documentToMarkdown', () => ({
   documentToMarkdown: mocks.documentToMarkdown,
@@ -103,6 +106,8 @@ describe('App integrations (H2–H5)', () => {
     mocks.readReportXlsx.mockReset()
     mocks.documentToMarkdown.mockReset()
     mocks.documentToDocx.mockReset()
+    mocks.reportToDocx.mockReset()
+    mocks.reportToDocx.mockResolvedValue(new Blob(['docx']))
     mocks.cropCellBoxes.mockReset()
     mocks.cropCellBoxes.mockResolvedValue(['data:image/png;base64,AAAA'])
     confirmSpy = vi.fn().mockReturnValue(true)
@@ -144,7 +149,7 @@ describe('App integrations (H2–H5)', () => {
     mocks.readDocument.mockResolvedValueOnce(makeDocResult('02/2026/TLST-HS'))
     mocks.documentToMarkdown.mockResolvedValueOnce({ markdown: '# Công văn mẫu' })
     await selectFiles(convertInput, [docxFile])
-    expect(container.textContent).not.toContain('Tải Word')
+    expect(container.textContent).not.toContain('PDF sang Word')
     const mdBtnSingle = getButton(container, 'Tải Markdown')
     await act(async () => {
       mdBtnSingle.click()
@@ -179,7 +184,7 @@ describe('App integrations (H2–H5)', () => {
     mocks.readDocument.mockRejectedValueOnce(new Error('Không tìm thấy bảng'))
     await selectFiles(input, [file])
     expect(getButton(container, 'Tải Markdown')).toBeTruthy()
-    const button = getButton(container, 'Tải Word')
+    const button = getButton(container, 'PDF sang Word')
     const blob = new Blob(['test'])
     let finish!: (value: { blob: Blob }) => void
     mocks.documentToDocx.mockRejectedValueOnce(new Error('Lỗi tạo Word'))
@@ -456,5 +461,316 @@ describe('App integrations (H2–H5)', () => {
     })
     expect(dialog.open).toBe(false)
     expect(container.textContent).toContain('Không phát hiện lỗi dữ liệu')
+  })
+
+  it('U1: manages deadline rules, suggests exclude phrase, validates errors, preserves/exports/imports, and omits empty deadlines', async () => {
+    const convertInput = container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
+    mocks.readDocument.mockResolvedValueOnce(makeDocResult('01/2026/TLST-DS'))
+    await selectFiles(convertInput, [new File(['x'], 'mau.docx')])
+
+    const templateDetails = container.querySelector('details.template-box') as HTMLDetailsElement
+    const deadlineBox = templateDetails.querySelector('fieldset.template-deadlines') as HTMLFieldSetElement
+    expect(deadlineBox.textContent).toContain('Hạn xử lý')
+    expect(deadlineBox.textContent).toContain('Tính từ ngày thụ lý. Hãy nhập thời hạn theo quy định đơn vị bạn áp dụng.')
+
+    const warnInput = Array.from(deadlineBox.querySelectorAll('label')).find((l) =>
+      l.textContent?.includes('Cảnh báo trước (ngày)'),
+    )?.querySelector('input') as HTMLInputElement
+    const excludeInput = deadlineBox.querySelector('textarea') as HTMLTextAreaElement
+    expect(warnInput.value).toBe('30')
+    expect(excludeInput.value).toBe('')
+    expect(deadlineBox.querySelectorAll('.template-deadline-row')).toHaveLength(0)
+
+    // First rule suggests "tạm đình chỉ" and leaves amount empty
+    await act(async () => {
+      getButton(deadlineBox, 'Thêm thời hạn').click()
+    })
+    expect(deadlineBox.querySelectorAll('.template-deadline-row')).toHaveLength(1)
+    expect(excludeInput.value).toBe('tạm đình chỉ')
+    const amount1 = deadlineBox.querySelector('input[aria-label="Số thời hạn dòng 1"]') as HTMLInputElement
+    expect(amount1.value).toBe('')
+
+    // Empty amount fails validation in place and does not persist
+    await act(async () => {
+      getButton(templateDetails, 'Lưu').click()
+    })
+    expect(templateDetails.querySelector('p[role="alert"]')?.textContent).toBeTruthy()
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
+
+    // Duplicate code fails validation
+    await setInputValue(amount1, '3')
+    await act(async () => {
+      getButton(deadlineBox, 'Thêm thời hạn').click()
+    })
+    const code2 = deadlineBox.querySelector('select[aria-label="Mã loại án thời hạn dòng 2"]') as HTMLSelectElement
+    const amount2 = deadlineBox.querySelector('input[aria-label="Số thời hạn dòng 2"]') as HTMLInputElement
+    await act(async () => {
+      code2.value = 'DS'
+      code2.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await setInputValue(amount2, '10')
+    await act(async () => {
+      getButton(templateDetails, 'Lưu').click()
+    })
+    expect(templateDetails.querySelector('p[role="alert"]')?.textContent).toContain('trùng')
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
+
+    // Remove second rule, set unit to month, save valid config
+    await act(async () => {
+      (deadlineBox.querySelector('button[aria-label="Xóa thời hạn dòng 2"]') as HTMLButtonElement).click()
+    })
+    const unit1 = deadlineBox.querySelector('select[aria-label="Đơn vị thời hạn dòng 1"]') as HTMLSelectElement
+    await act(async () => {
+      unit1.value = 'month'
+      unit1.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await act(async () => {
+      getButton(templateDetails, 'Lưu').click()
+    })
+    const saved1 = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}')
+    expect(saved1.deadlines).toEqual({
+      rules: [{ code: 'DS', amount: 3, unit: 'month' }],
+      warnDays: 30,
+      exclude: ['tạm đình chỉ'],
+    })
+
+    // Editing template name keeps deadlines intact
+    const nameInput = templateDetails.querySelector('input[type="text"]') as HTMLInputElement
+    await setInputValue(nameInput, 'Mẫu có hạn')
+    await act(async () => {
+      getButton(templateDetails, 'Lưu').click()
+    })
+    const saved2 = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}')
+    expect(saved2.name).toBe('Mẫu có hạn')
+    expect(saved2.deadlines).toEqual(saved1.deadlines)
+
+    // Export JSON includes deadlines
+    await act(async () => {
+      getButton(templateDetails, 'Xuất mẫu (.json)').click()
+    })
+    expect(mocks.download).toHaveBeenCalledTimes(1)
+    const exportedJson = JSON.parse(await mocks.download.mock.calls[0][0].text())
+    expect(exportedJson.deadlines).toEqual(saved1.deadlines)
+
+    // Removing all rules omits deadlines field on save (re-query after TemplateForm remounts on save)
+    const deadlineBoxAfter = templateDetails.querySelector('fieldset.template-deadlines') as HTMLFieldSetElement
+    await act(async () => {
+      (deadlineBoxAfter.querySelector('button[aria-label="Xóa thời hạn dòng 1"]') as HTMLButtonElement).click()
+    })
+    await act(async () => {
+      getButton(templateDetails, 'Lưu').click()
+    })
+    const savedEmpty = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}')
+    expect(Object.hasOwn(savedEmpty, 'deadlines')).toBe(false)
+
+    // Import JSON restores deadlines
+    const importInput = templateDetails.querySelector('input[type="file"]') as HTMLInputElement
+    await selectFiles(importInput, [new File([JSON.stringify(exportedJson)], 'han.json', { type: 'application/json' })])
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}').deadlines).toEqual(saved1.deadlines)
+  })
+
+  it('U2: shows asOf date and deadline summary only when rules exist, keeps asOf on clear filter, and opens issue cell', async () => {
+    const convertInput = container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
+    mocks.readDocument.mockResolvedValueOnce({
+      sections: [
+        {
+          title: 'I. Dân sự',
+          tables: [
+            [
+              ['STT', 'Số thụ lý', 'Loại án', 'Thẩm phán'],
+              ['1', '1/2024 ngày 31/01/2024', 'DS', 'Nguyễn Văn Giả'],
+              ['2', '2/2024 ngày 20/02/2024', 'HS', 'Trần Thị Giả'],
+            ],
+          ],
+        },
+      ],
+      info: {},
+    })
+    await selectFiles(convertInput, [new File(['x'], 'han.docx')])
+
+    // No rules: no asOf control and no deadline summary
+    expect(container.textContent).not.toContain('Tính đến ngày')
+    expect(container.textContent).not.toContain('hồ sơ quá hạn')
+
+    // Save template with DS 1 month, HS 5 days, warnDays 10
+    act(() => {
+      root.unmount()
+    })
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        ...COURT_CONFIG,
+        deadlines: {
+          rules: [
+            { code: 'DS', amount: 1, unit: 'month' },
+            { code: 'HS', amount: 5, unit: 'day' },
+          ],
+          warnDays: 10,
+          exclude: ['tạm đình chỉ'],
+        },
+      }),
+    )
+    root = createRoot(container)
+    act(() => {
+      root.render(<App />)
+    })
+
+    const input2 = container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
+    mocks.readDocument.mockResolvedValueOnce({
+      sections: [
+        {
+          title: 'I. Dân sự',
+          tables: [
+            [
+              ['STT', 'Số thụ lý', 'Loại án', 'Thẩm phán'],
+              ['1', '1/2024 ngày 31/01/2024', 'DS', 'Nguyễn Văn Giả'],
+              ['2', '2/2024 ngày 20/02/2024', 'HS', 'Trần Thị Giả'],
+            ],
+          ],
+        },
+      ],
+      info: {},
+    })
+    await selectFiles(input2, [new File(['x'], 'han.docx')])
+
+    const dateInput = Array.from(container.querySelectorAll('.filters label')).find((l) =>
+      l.textContent?.includes('Tính đến ngày'),
+    )?.querySelector('input[type="date"]') as HTMLInputElement
+    expect(dateInput).toBeTruthy()
+    expect(dateInput.value).toBe(new Date().toLocaleDateString('sv-SE'))
+
+    // Change asOf to 2024-03-01 -> DS due 29/02/2024 (overdue 1), HS due 25/02/2024 (overdue 5)
+    await setInputValue(dateInput, '2024-03-01')
+    expect(container.querySelector('.report-deadlines')?.textContent).toBe('2 hồ sơ quá hạn, 0 hồ sơ sắp đến hạn')
+
+    // Change asOf to 2024-02-26 -> HS overdue 1, DS soon (3 days left)
+    await setInputValue(dateInput, '2024-02-26')
+    expect(container.querySelector('.report-deadlines')?.textContent).toBe('1 hồ sơ quá hạn, 1 hồ sơ sắp đến hạn')
+
+    // Filter by case type DS, then click "Bỏ lọc" — asOf must stay 2024-02-26
+    const dsCheckbox = Array.from(container.querySelectorAll('details.pick label')).find(
+      (l) => l.textContent?.trim() === 'DS',
+    )?.querySelector('input') as HTMLInputElement
+    await act(async () => {
+      dsCheckbox.click()
+    })
+    expect(container.querySelector('.report-deadlines')?.textContent).toBe('0 hồ sơ quá hạn, 1 hồ sơ sắp đến hạn')
+    await act(async () => {
+      getButton(container, 'Bỏ lọc').click()
+    })
+    expect(dateInput.value).toBe('2024-02-26')
+    expect(container.querySelector('.report-deadlines')?.textContent).toBe('1 hồ sơ quá hạn, 1 hồ sơ sắp đến hạn')
+
+    // Deadline issue row is clickable by Enter and opens CellEditor on Số thụ lý
+    const issueRow = container.querySelector('details.issues tr.clickable') as HTMLTableRowElement
+    expect(issueRow.textContent).toContain('Còn 3 ngày đến hạn (29/02/2024)')
+    await act(async () => {
+      issueRow.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    const dialog = container.querySelector('dialog.cell-dialog') as HTMLDialogElement
+    expect(dialog.open).toBe(true)
+    expect((dialog.querySelector('textarea') as HTMLTextAreaElement).value).toBe('1/2024 ngày 31/01/2024')
+    await act(async () => {
+      dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+
+    // Clearing the date resets to today
+    await setInputValue(dateInput, '')
+    expect(dateInput.value).toBe(new Date().toLocaleDateString('sv-SE'))
+  })
+
+  it('U3: exports summary Word report without asOf, shows busy/error states, and manages beforeunload', async () => {
+    const convertInput = container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
+    mocks.readDocument.mockResolvedValueOnce(makeDocResult('01/2026/TLST-HS'))
+    await selectFiles(convertInput, [new File(['x'], 'tong-hop.docx')])
+
+    // Only one primary button in the report export bar
+    const wordBtn = getButton(container, 'Tải báo cáo Word')
+    const excelBtn = getButton(container, 'Tải Excel')
+    expect(excelBtn.classList.contains('primary')).toBe(true)
+    expect(wordBtn.classList.contains('primary')).toBe(false)
+    expect(excelBtn.nextElementSibling?.contains(wordBtn)).toBe(true)
+
+    // No unsaved edits yet -> beforeunload is not prevented
+    const fireBeforeUnload = () => {
+      const ev = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(ev)
+      return ev.defaultPrevented
+    }
+    expect(fireBeforeUnload()).toBe(false)
+
+    // Edit a cell -> beforeunload warns
+    const cell = container.querySelector('td.editable[data-cell-key="1. Hình sự:3:1"]') as HTMLTableCellElement
+    await act(async () => {
+      cell.click()
+    })
+    const dialog = container.querySelector('dialog.cell-dialog') as HTMLDialogElement
+    await setInputValue(dialog.querySelector('textarea') as HTMLTextAreaElement, '09/2026/TLST-HS')
+    await act(async () => {
+      getButton(dialog, 'Lưu').click()
+    })
+    expect(fireBeforeUnload()).toBe(true)
+
+    // Word export failure shows error and keeps beforeunload active
+    mocks.reportToDocx.mockRejectedValueOnce(new Error('Lỗi xuất báo cáo Word'))
+    await act(async () => {
+      wordBtn.click()
+    })
+    expect(container.querySelector('.report-export-bar [role="alert"]')?.textContent).toContain('Lỗi xuất báo cáo Word')
+    expect(fireBeforeUnload()).toBe(true)
+
+    // Retry Word export -> shows busy state, does not pass asOf, clears beforeunload on success
+    let finishDocx!: (blob: Blob) => void
+    mocks.reportToDocx.mockImplementationOnce(() => new Promise((resolve) => { finishDocx = resolve }))
+    await act(async () => {
+      wordBtn.click()
+    })
+    expect(getButton(container, 'Đang tạo báo cáo Word…').disabled).toBe(true)
+    expect(mocks.reportToDocx).toHaveBeenLastCalledWith('tong-hop', expect.any(Array))
+    expect(mocks.reportToDocx.mock.lastCall).toHaveLength(2)
+
+    const blob = new Blob(['word'])
+    await act(async () => {
+      finishDocx(blob)
+    })
+    expect(mocks.download).toHaveBeenCalledWith(blob, 'tong-hop.docx')
+    expect(getButton(container, 'Tải báo cáo Word').disabled).toBe(false)
+    expect(fireBeforeUnload()).toBe(false)
+
+    // Edit again and clear all -> removes beforeunload
+    const cell2 = container.querySelector('td.editable[data-cell-key="1. Hình sự:3:1"]') as HTMLTableCellElement
+    await act(async () => {
+      cell2.click()
+    })
+    const dialog2 = container.querySelector('dialog.cell-dialog') as HTMLDialogElement
+    await setInputValue(dialog2.querySelector('textarea') as HTMLTextAreaElement, '10/2026/TLST-HS')
+    await act(async () => {
+      getButton(dialog2, 'Lưu').click()
+    })
+    expect(fireBeforeUnload()).toBe(true)
+    await act(async () => {
+      getButton(container, 'Xóa tất cả').click()
+    })
+    expect(fireBeforeUnload()).toBe(false)
+
+    // Edit again and unmount -> removes beforeunload
+    const input3 = container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
+    mocks.readDocument.mockResolvedValueOnce(makeDocResult('11/2026/TLST-HS'))
+    await selectFiles(input3, [new File(['x'], 'unmount.docx')])
+    const cell3 = container.querySelector('td.editable[data-cell-key="1. Hình sự:3:1"]') as HTMLTableCellElement
+    await act(async () => {
+      cell3.click()
+    })
+    const dialog3 = container.querySelector('dialog.cell-dialog') as HTMLDialogElement
+    await setInputValue(dialog3.querySelector('textarea') as HTMLTextAreaElement, '12/2026/TLST-HS')
+    await act(async () => {
+      getButton(dialog3, 'Lưu').click()
+    })
+    expect(fireBeforeUnload()).toBe(true)
+    act(() => {
+      root.unmount()
+    })
+    expect(fireBeforeUnload()).toBe(false)
+    root = createRoot(container)
   })
 })

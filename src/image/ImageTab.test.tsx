@@ -9,6 +9,7 @@ import { ImageTab } from './ImageTab'
 
 const mocks = vi.hoisted(() => ({
   download: vi.fn<(blob: Blob, name: string) => void>(),
+  reportToDocx: vi.fn<(title: string, sheets: unknown[], opts?: unknown) => Promise<Blob>>(),
   decodeImage: vi.fn<(file: File) => Promise<ImageBitmap>>(),
   imagesToPdf: vi.fn<(files: File[], onProgress?: (done: number, total: number) => void) => Promise<Blob>>(),
   imagesToMarkdown: vi.fn<
@@ -34,6 +35,10 @@ vi.mock('./decodeImage', async (importOriginal) => {
     decodeImage: mocks.decodeImage,
   }
 })
+
+vi.mock('../report/reportDocx', () => ({
+  reportToDocx: mocks.reportToDocx,
+}))
 
 vi.mock('./imagesToPdf', () => ({
   imagesToPdf: mocks.imagesToPdf,
@@ -119,6 +124,8 @@ describe('ImageTab', () => {
   beforeEach(() => {
     ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
     mocks.download.mockReset()
+    mocks.reportToDocx.mockReset()
+    mocks.reportToDocx.mockResolvedValue(new Blob(['docx']))
     mocks.decodeImage.mockReset()
     mocks.imagesToPdf.mockReset()
     mocks.imagesToMarkdown.mockReset()
@@ -363,6 +370,19 @@ describe('ImageTab', () => {
     expect(container.querySelector('section.card.merged')).toBeTruthy()
     expect(container.textContent).toContain('trang1 (2 ảnh)')
     expect(container.textContent).toContain('88%')
+
+    // ReportPanel in Image tab also includes secondary "Tải báo cáo Word" beside "Tải Excel"
+    const excelBtn = getButton(container, 'Tải Excel')
+    const wordBtn = getButton(container, 'Tải báo cáo Word')
+    expect(excelBtn.classList.contains('primary')).toBe(true)
+    expect(wordBtn.classList.contains('primary')).toBe(false)
+    expect(container.querySelectorAll('button.primary')).toHaveLength(1)
+    await act(async () => {
+      wordBtn.click()
+    })
+    expect(mocks.reportToDocx).toHaveBeenCalledWith('trang1 (2 ảnh)', expect.any(Array))
+    expect(mocks.reportToDocx.mock.calls[0]).toHaveLength(2)
+    expect(mocks.download).toHaveBeenCalledWith(expect.any(Blob), 'trang1 (2 ảnh).docx')
 
     // Changing image list clears the table report
     const downFirst = container.querySelector('button[aria-label="Đưa trang1.png xuống"]') as HTMLButtonElement

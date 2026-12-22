@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { baseName, download } from './download'
 import { sheetsToXlsx, type Mark, type Sheet } from './excel/xlsx'
 import { documentToMarkdown } from './extract/documentToMarkdown'
@@ -93,11 +93,13 @@ export function ExportButtons({
   title,
   sheets,
   primary = true,
+  afterExcel,
   onExported,
 }: {
   title: string
   sheets: Sheet[]
   primary?: boolean
+  afterExcel?: ReactNode
   onExported?: () => void
 }) {
   const [busy, setBusy] = useState(false)
@@ -126,6 +128,7 @@ export function ExportButtons({
       <button type="button" className={primary ? 'primary' : undefined} onClick={downloadXlsx}>
         Tải Excel
       </button>
+      {afterExcel}
       <button
         type="button"
         onClick={push}
@@ -200,7 +203,7 @@ function DocumentButton({ file, format }: { file: File; format: 'Markdown' | 'Wo
   return (
     <span className="md-btn-wrap">
       <button type="button" disabled={busy} onClick={run}>
-        {busy ? `Đang tạo ${format}…` : `Tải ${format}`}
+        {busy ? `Đang tạo ${format}…` : format === 'Word' ? 'PDF sang Word' : 'Tải Markdown'}
       </button>
       {busy && status && (
         <span className="progress-row">

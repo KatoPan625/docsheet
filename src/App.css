@@ -448,6 +448,17 @@ a:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.report-deadlines {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.report-deadlines b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .report-export-bar {
   display: flex;
   flex-wrap: wrap;
@@ -478,6 +489,7 @@ a:hover {
 select,
 input[type='number'],
 input[type='text'],
+input[type='date'],
 textarea {
   font: inherit;
   font-size: 14px;
@@ -492,6 +504,7 @@ textarea {
 select:hover,
 input[type='number']:hover,
 input[type='text']:hover,
+input[type='date']:hover,
 textarea:hover {
   background: var(--fill-2);
 }
@@ -842,10 +855,15 @@ tr.mark-warn td {
 }
 
 .template-types {
+  min-width: 0;
   max-height: none;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.template-types :is(input, select, textarea) {
+  background: var(--bg);
 }
 
 .template-types .muted {
@@ -858,6 +876,20 @@ tr.mark-warn td {
   grid-template-columns: minmax(72px, 110px) 1fr auto;
   gap: 8px;
   align-items: center;
+}
+
+.template-deadline-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 130px) minmax(72px, 100px) minmax(88px, 110px) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.template-deadline-opts {
+  display: grid;
+  grid-template-columns: minmax(140px, 200px) 1fr;
+  gap: 12px;
+  align-items: start;
 }
 
 /* Cell editor dialog */
@@ -1154,6 +1186,20 @@ footer a:hover {
   }
 
   .template-type-row {
+    grid-template-columns: 1fr;
+  }
+
+  .template-deadline-row {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 4px;
+  }
+
+  .template-deadline-row :is(input, select) {
+    min-width: 0;
+    padding-inline: 4px;
+  }
+
+  .template-deadline-opts {
     grid-template-columns: 1fr;
   }
 

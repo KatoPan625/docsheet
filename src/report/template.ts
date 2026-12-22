@@ -3,12 +3,18 @@ export interface Template {
   columns: { caseNo: string[]; caseType: string[]; judge: string[] }
   /** case-type label → short code shown in statistics */
   caseTypes: [RegExp, string][]
+  deadlines?: TemplateConfig['deadlines']
 }
 
 export interface TemplateConfig {
   name: string
   columns: Template['columns']
   caseTypes: { code: string; labels: string[] }[]
+  deadlines?: {
+    rules: { code: string; amount: number; unit: 'day' | 'month' }[]
+    warnDays: number
+    exclude: string[]
+  }
 }
 
 export const COURT_CONFIG: TemplateConfig = {
@@ -48,6 +54,32 @@ function strings(value: unknown, path: string): string[] {
   return value.map((v, i) => text(v, `${path}[${i}]`))
 }
 
+function integer(value: unknown, min: number, max: number, path: string): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    throw new Error(`${path} phải là số nguyên từ ${min} đến ${max}`)
+  }
+  return value
+}
+
+function parseDeadlines(value: unknown): NonNullable<TemplateConfig['deadlines']> {
+  const d = fields(value, ['rules', 'warnDays', 'exclude'], 'deadlines')
+  if (!Array.isArray(d.rules)) throw new Error('deadlines.rules phải là danh sách')
+  const codes = new Set<string>()
+  return {
+    rules: d.rules.map((item, i) => {
+      const path = `deadlines.rules[${i}]`
+      const rule = fields(item, ['code', 'amount', 'unit'], path)
+      const code = text(rule.code, path + '.code')
+      if (codes.has(norm(code))) throw new Error(`${path}.code bị trùng`)
+      codes.add(norm(code))
+      if (rule.unit !== 'day' && rule.unit !== 'month') throw new Error(`${path}.unit phải là day hoặc month`)
+      return { code, amount: integer(rule.amount, 1, 3650, path + '.amount'), unit: rule.unit }
+    }),
+    warnDays: integer(d.warnDays, 0, 365, 'deadlines.warnDays'),
+    exclude: strings(d.exclude, 'deadlines.exclude'),
+  }
+}
+
 export function parseTemplateConfig(json: string): TemplateConfig {
   if (json.length > 100_000) throw new Error('Mẫu vượt quá 100.000 ký tự')
   let value: unknown
@@ -56,11 +88,14 @@ export function parseTemplateConfig(json: string): TemplateConfig {
   } catch {
     throw new Error('JSON của mẫu báo cáo không hợp lệ')
   }
-  const config = fields(value, ['name', 'columns', 'caseTypes'], 'Mẫu')
+  const keys = ['name', 'columns', 'caseTypes']
+  if (value && typeof value === 'object' && Object.hasOwn(value, 'deadlines')) keys.push('deadlines')
+  const config = fields(value, keys, 'Mẫu')
   const cols = fields(config.columns, ['caseNo', 'caseType', 'judge'], 'columns')
   if (!Array.isArray(config.caseTypes)) throw new Error('caseTypes phải là danh sách')
   return {
     name: text(config.name, 'name'),
+    ...(config.deadlines === undefined ? {} : { deadlines: parseDeadlines(config.deadlines) }),
     columns: {
       caseNo: strings(cols.caseNo, 'columns.caseNo'),
       caseType: strings(cols.caseType, 'columns.caseType'),
@@ -97,6 +132,7 @@ export function compileTemplate(config: TemplateConfig): Template {
     return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + (prefix ? '.*' : '')
   }
   return {
+    ...(config.deadlines && { deadlines: config.deadlines }),
     columns: { caseNo: caseNo.map(norm), caseType: caseType.map(norm), judge: judge.map(norm) },
     caseTypes: config.caseTypes.flatMap(({ code, labels }) =>
       labels.map((label): [RegExp, string] => [new RegExp('^' + pattern(label) + '$', 'i'), code]),

@@ -14,6 +14,7 @@ export interface Facts {
 export type SortKey = 'original' | 'year' | 'judge' | 'type'
 
 export interface View {
+  asOf?: string
   judges: string[] // empty = all
   caseTypes: string[]
   years: string[]
@@ -30,6 +31,7 @@ export interface Issue {
 }
 
 export interface Report {
+  deadlines: { overdue: number; soon: number }
   sheets: Sheet[]
   issues: Issue[]
   shown: number
@@ -77,6 +79,34 @@ export const caseKey = (s: string) =>
 
 const sortValue = (f: Facts, k: SortKey) => (k === 'year' ? f.year || '9999' : k === 'judge' ? f.judge : f.caseType)
 
+function calendarDate(year: number, month: number, day: number) {
+  const date = new Date(0)
+  date.setUTCFullYear(year, month - 1, day)
+  if (year > 0 && date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day) return date
+}
+
+export function deadlineOf(caseNoText: string, code: string, template: Template, asOf: string) {
+  const rule = template.deadlines?.rules.find(r => r.code.toUpperCase() === code.toUpperCase())
+  if (!rule) return
+  const match = caseNoText.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/)
+  const ref = asOf.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match || !ref) return
+  const due = calendarDate(+match[3], +match[2], +match[1])
+  const today = calendarDate(+ref[1], +ref[2], +ref[3])
+  if (!due || !today) return
+  if (rule.unit === 'day') due.setUTCDate(due.getUTCDate() + rule.amount)
+  else {
+    const day = due.getUTCDate()
+    // Day zero of the following month is the last day of the target month.
+    due.setUTCMonth(due.getUTCMonth() + rule.amount + 1, 0)
+    due.setUTCDate(Math.min(day, due.getUTCDate()))
+  }
+  return {
+    due: due.toISOString().split('T')[0].split('-').reverse().join('/'),
+    daysLeft: (due.getTime() - today.getTime()) / 86_400_000,
+  }
+}
+
 export function buildReport(groups: Group[], view: View, template: Template = COURT_REPORT): Report {
   const prepared = groups.map((g) => {
     const roles = detectRoles(g.header, template)
@@ -96,6 +126,8 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
   const names = sheetNames(titles)
   const longNames = sheetNames(titles, 100)
   const issues: Issue[] = []
+  const deadlines = { overdue: 0, soon: 0 }
+  const asOf = view.asOf ?? new Date().toLocaleDateString('sv-SE')
   const seen = new Map<string, { sheet: Sheet; row: number; col: number; where: string }[]>()
 
   const sheets: Sheet[] = shownGroups.map(({ g, roles, rows }, gi) => {
@@ -126,6 +158,11 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
       issues.push({ level, sheet: sheet.name, stt: sheet.rows[row][0] ?? '', column: colName(col), msg })
     }
 
+    const config = template.deadlines
+    const titleNorm = g.title.normalize('NFC').toLocaleLowerCase('vi')
+    const check =
+      config?.rules.length &&
+      !config.exclude.some((s) => titleNorm.includes(s.normalize('NFC').toLocaleLowerCase('vi')))
     rows.forEach(({ r, f }, i) => {
       const row = first + i
       if (roles.caseNo >= 0 && !f.caseNo) mark(row, roles.caseNo, 'error', 'Thiếu số, ngày thụ lý')
@@ -142,6 +179,17 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
         }
       })
       if (f.caseNo) {
+        const deadline = check && deadlineOf(f.caseNo, f.caseType, template, asOf)
+        if (deadline && config && deadline.daysLeft <= config.warnDays) {
+          const { daysLeft, due } = deadline
+          if (daysLeft < 0) {
+            deadlines.overdue++
+            mark(row, roles.caseNo, 'error', `Quá hạn ${-daysLeft} ngày (hạn ${due})`)
+          } else {
+            deadlines.soon++
+            mark(row, roles.caseNo, 'warn', daysLeft === 0 ? `Hết hạn hôm nay (${due})` : `Còn ${daysLeft} ngày đến hạn (${due})`)
+          }
+        }
         const k = caseKey(f.caseNo)
         seen.set(k, [...(seen.get(k) ?? []), { sheet, row, col: roles.caseNo, where: `${sheet.name}, STT ${sheet.rows[row][0]} (${r.file})` }])
       }
@@ -160,7 +208,7 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
 
   const shownFacts = shownGroups.map((p) => p.rows.map((x) => x.f))
   sheets.push(statsSheet(names, shownFacts))
-  return { sheets, issues, shown: shownFacts.flat().length, total: all.length, options }
+  return { sheets, issues, deadlines, shown: shownFacts.flat().length, total: all.length, options }
 }
 
 /** "Thống kê": cases per judge × section and per case type × section, with totals. */

@@ -58,7 +58,7 @@ function table(data: Extract<Item, { kind: 't' }> | WordColumns, width: number) 
   const grid = columns.map(w => `<w:gridCol w:w="${w}"/>`).join('')
   const borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV']
     .map(side => `<w:${side} w:val="${pair ? 'nil' : 'single'}" w:sz="4"/>`).join('')
-  const headers = pair ? 0 : headerCount(rows)
+  const headers = 'rows' in data ? data.headerCount ?? headerCount(rows) : 0
   const headerRows = Array.from({ length: headers }, (_, i) => i).filter(i => !spanRows.has(i))
   const merges = headerMerges({ name: '', rows, headerRows })
   const body = rows.map((row, i) => {

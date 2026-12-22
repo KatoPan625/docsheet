@@ -14,8 +14,10 @@ Trên trang web, file được xử lý ngay trong trình duyệt, không tải 
 | Bảng | Kiểm tra dữ liệu | Mở mục **Kiểm tra dữ liệu** | Danh sách ô thiếu số thụ lý, ngày sai, trùng số, OCR kém chắc chắn |
 | Bảng, Ảnh | Sửa ô kèm ảnh gốc | Bấm vào một ô hoặc một dòng lỗi, sửa, bấm **Lưu và xem ô tiếp** | Báo cáo và thống kê tính lại ngay |
 | Bảng | Chuyển Word, PDF sang Markdown | Bấm **Tải Markdown** ở file cần chuyển | `.md` có tiêu đề, đoạn văn và bảng |
-| Bảng | Chuyển PDF sang Word | Thả file `.pdf` (kể cả bản scan), bấm **Tải Word** | `.docx` sửa được, có đoạn văn và bảng thật |
+| Bảng | Chuyển PDF sang Word | Thả file `.pdf` (kể cả bản scan), bấm **PDF sang Word** | `.docx` sửa được, có đoạn văn và bảng thật |
 | Bảng | Đẩy lên Google Sheet | Bấm **Đẩy lên Google Sheet**, đăng nhập Google | Một Google Sheet mới trong Drive của bạn |
+| Bảng, Ảnh | Cảnh báo quá hạn | Mở **Mẫu báo cáo**, thêm thời hạn cho từng loại án ở **Hạn xử lý**, bấm **Lưu** | Số hồ sơ quá hạn, sắp đến hạn và ô được tô màu |
+| Bảng, Ảnh | Báo cáo Word | Bấm **Tải báo cáo Word** | `.docx` khổ ngang gồm bảng thống kê và danh sách từng mục |
 | Bảng, Ảnh | Mẫu báo cáo riêng | Mở mục **Mẫu báo cáo**, sửa từ khóa tìm cột và mã loại án, bấm **Lưu** | Áp dụng cho các báo cáo trên máy này; xuất và nhập được `.json` |
 | So sánh | Hai danh sách | Chọn file A và B, chọn cột khóa, bấm **So sánh** | Người khớp, thiếu, trùng ở mỗi bên |
 | So sánh | Hai kỳ báo cáo | Chọn **Hai kỳ báo cáo**, thả file kỳ trước và kỳ sau | Hồ sơ mới, không còn trong danh sách, chuyển mục |
@@ -34,7 +36,15 @@ Trên trang web, file được xử lý ngay trong trình duyệt, không tải 
 3. So chữ trong ô với ảnh gốc phía trên, sửa nếu sai, bấm **Lưu và xem ô tiếp** (hoặc Ctrl+Enter).
 4. Hết ô cần xem thì bấm **Tải Excel**.
 
-Các sửa đổi chỉ nằm trên trang đang mở. Đóng tab trước khi tải Excel là mất.
+Các sửa đổi chỉ nằm trên trang đang mở. Nếu đóng tab khi chưa tải báo cáo, trình duyệt sẽ hỏi lại; vẫn đóng thì mất phần đã sửa.
+
+### Theo dõi hạn xử lý
+
+1. Mở **Mẫu báo cáo**, bấm **Thêm thời hạn** ở phần **Hạn xử lý**, chọn mã loại án và nhập số ngày hoặc tháng. Trang không điền sẵn thời hạn nào, bạn nhập theo quy định đơn vị mình áp dụng.
+2. Kiểm tra **Cảnh báo trước** (mặc định 30 ngày) và **Không tính với mục có chữ** (gợi ý sẵn "tạm đình chỉ"), rồi bấm **Lưu**.
+3. Xem hồ sơ quá hạn trong **Kiểm tra dữ liệu**. Đổi **Tính đến ngày** nếu muốn tính tại một ngày khác hôm nay.
+
+Hạn được cộng thẳng từ ngày ghi trong ô số thụ lý, không trừ thời gian gia hạn hay tạm đình chỉ. Đây là công cụ nhắc việc, không thay cho việc tính hạn theo luật.
 
 ### Chuyển Word sang PDF
 

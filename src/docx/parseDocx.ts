@@ -64,7 +64,7 @@ export interface WordColumns {
 export type Item = (
   | { kind: 'h'; h: HeadingInfo }
   | { kind: 'p'; text: string; joinNext?: boolean; bold?: boolean; center?: boolean; firstLine?: number; right?: number }
-  | { kind: 't'; rows: Table; spanRows: Set<number>; confs?: TableConfs; widths?: number[]; pageIndex?: number }
+  | { kind: 't'; rows: Table; spanRows: Set<number>; confs?: TableConfs; widths?: number[]; pageIndex?: number; headerCount?: number }
 ) & { columns?: WordColumns }
 
 function headingOf(p: Element, text: string): HeadingInfo | null {
