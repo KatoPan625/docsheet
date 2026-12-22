@@ -4,6 +4,7 @@ import {
   buildSections,
   fold,
   reportInfoFromLines,
+  type CellOcr,
   type Item,
   type ReportInfo,
   type Section,
@@ -528,10 +529,18 @@ interface CellBox {
   items: TextBox[]
 }
 
-function extractTables(page: PageLayout): { tables: TableCandidate[]; usedItems: Set<number> } {
+function mergeCellOcr(a: CellOcr | undefined, b: CellOcr | undefined): CellOcr | undefined {
+  if (!a || !b) return a ?? b
+  const src = [...a.src, ...b.src]
+  const scores = [a.conf, b.conf].filter((score) => score !== undefined)
+  return scores.length ? { src, conf: Math.min(...scores) } : { src }
+}
+
+function extractTables(page: PageLayout, pageIndex: number): { tables: TableCandidate[]; usedItems: Set<number> } {
   const grids = findTableGrids(page.hLines, page.vLines)
   const usedItems = new Set<number>()
   if (!grids.length) return { tables: [], usedItems }
+  const fromOcr = page.items.some((box) => box.conf !== undefined)
 
   const tables: TableCandidate[] = []
 
@@ -576,7 +585,7 @@ function extractTables(page: PageLayout): { tables: TableCandidate[]; usedItems:
 
     for (let r = 0; r < R; r++) {
       const row: string[] = []
-      const rConf: (number | undefined)[] = []
+      const rConf: TableConfs[number] = []
       const rMetric: (CellMetric | undefined)[] = []
       let own = false
       const rowCells = new Set<CellBox>()
@@ -595,7 +604,12 @@ function extractTables(page: PageLayout): { tables: TableCandidate[]; usedItems:
           own = true
           const res = analyzeCell(cell.items, xs[cell.c0], xs[cell.c1])
           row.push(res.text)
-          rConf.push(res.conf)
+          const x = xs[cell.c0]
+          const y = ys[cell.r0]
+          rConf.push(fromOcr ? {
+            ...(res.conf === undefined ? {} : { conf: res.conf }),
+            src: [{ page: pageIndex, x, y, w: xs[cell.c1] - x, h: ys[cell.r1] - y }],
+          } : undefined)
           rMetric.push(res.metric)
         }
       }
@@ -772,8 +786,8 @@ export function pagesToItems(pages: PageLayout[]): Item[] {
   const pageTables: TableCandidate[][] = []
   const rawLines: TextLine[][] = []
 
-  for (const page of pages) {
-    const { tables, usedItems } = extractTables(page)
+  for (const [index, page] of pages.entries()) {
+    const { tables, usedItems } = extractTables(page, index)
     pageTables.push(tables)
     rawLines.push(groupOutsideLines(page.items, usedItems))
   }
@@ -787,13 +801,14 @@ export function pagesToItems(pages: PageLayout[]): Item[] {
     | { kind: 'line'; y: number; line: TextLine }
     | { kind: 'table'; y: number; table: TableCandidate }
 
-  const rawBlocks: Block[] = []
+  const rawBlocks: (Block | { kind: 'break' })[] = []
   for (let p = 0; p < pages.length; p++) {
     const blocks: Block[] = [
       ...cleanLines[p].map((line): Block => ({ kind: 'line', y: line.y, line })),
       ...pageTables[p].map((table): Block => ({ kind: 'table', y: table.top, table })),
     ]
     blocks.sort((a, b) => a.y - b.y)
+    if (p) rawBlocks.push({ kind: 'break' })
     rawBlocks.push(...blocks)
   }
 
@@ -807,6 +822,10 @@ export function pagesToItems(pages: PageLayout[]): Item[] {
   } | null = null
 
   for (const blk of rawBlocks) {
+    if (blk.kind === 'break') {
+      items.push({ kind: 'p', text: '' })
+      continue
+    }
     if (blk.kind === 'line') {
       const item = lineToItem(blk.line)
       if (item.kind !== 'p' || item.text) lastTable = null
@@ -841,7 +860,8 @@ export function pagesToItems(pages: PageLayout[]): Item[] {
           firstNext.every((v, idx) => !v.trim() || normCell(v) === normCell(prevLast[idx] ?? ''))
         if (!isFirstSpan && prevIsData && !firstNext[0].trim() && firstNext.some((c) => c.trim()) && !isNewRowWithoutStt) {
           const nextFirstMetrics = t.rowMetrics[startRow] ?? []
-          for (let c = 1; c < prevLast.length; c++) {
+          for (let c = 0; c < prevLast.length; c++) {
+            if (prevLastConf) prevLastConf[c] = mergeCellOcr(prevLastConf[c], firstNextConf?.[c])
             const add = firstNext[c]?.trim()
             if (!add) continue
             const pm = lastTable.lastRowMetrics[c]
@@ -855,11 +875,6 @@ export function pagesToItems(pages: PageLayout[]): Item[] {
               lastTable.lastRowMetrics[c] = { ...pm, last: nm.last }
             } else {
               prevLast[c] = prevLast[c] ? `${prevLast[c]}\n${add}` : add
-            }
-            const nc = firstNextConf?.[c]
-            if (prevLastConf && nc !== undefined) {
-              const pc = prevLastConf[c]
-              prevLastConf[c] = pc !== undefined ? Math.min(pc, nc) : nc
             }
           }
           for (let r = 1; r < nextRows.length; r++) {

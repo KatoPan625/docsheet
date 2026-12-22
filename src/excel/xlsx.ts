@@ -1,10 +1,12 @@
 import ExcelJS from 'exceljs'
-import { sheetNames, type Section, type Table } from '../docx/parseDocx'
+import type { Row } from '../merge/merge'
+import { type CellOcr, sheetNames, type Section, type Table } from '../docx/parseDocx'
 
 export const FONT = { name: 'Times New Roman', size: 13 }
 
 /** Sheet = rows of all tables in a section, stacked with one blank row between. */
 export interface Sheet {
+  cells?: ({ origin: Row['origin']; col: number; ocr?: CellOcr } | undefined)[][]
   name: string // ≤31 chars (Excel)
   longName?: string // ≤100 chars (Google Sheets)
   rows: string[][]

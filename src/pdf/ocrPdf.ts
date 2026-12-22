@@ -42,7 +42,7 @@ export interface OcrRenderablePage {
 }
 
 const IDLE_MS = 60_000
-const MAX_WORKERS = 4
+const MAX_WORKERS = 6
 
 interface PooledWorker {
   worker: Worker
@@ -253,7 +253,7 @@ export async function ocrPdfPage(page: OcrRenderablePage, ctxInfo: OcrPageContex
 
   let gray: Uint8Array
   try {
-    const canvasCtx = pageCanvas.getContext('2d')
+    const canvasCtx = pageCanvas.getContext('2d', { willReadFrequently: true })
     if (!canvasCtx) throw new Error('Trình duyệt không hỗ trợ Canvas 2D cho OCR')
     canvasCtx.fillStyle = '#ffffff'
     canvasCtx.fillRect(0, 0, width, height)

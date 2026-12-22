@@ -340,8 +340,8 @@ describe('parsePdfLayout', () => {
         box('Thẩm phán', 385, 88, true),
         box('1', 55, 113),
         box('10/2025/TLST-DS', 95, 113),
-        box('DS', 185, 113),
-        box('Phần đầu', 245, 113),
+        { ...box('DS', 185, 113), conf: 0 },
+        { ...box('Phần đầu', 245, 113), conf: 92 },
         box('An', 385, 113),
       ],
     }
@@ -356,7 +356,7 @@ describe('parsePdfLayout', () => {
         box('Nội dung', 245, 68, true),
         box('Thẩm phán', 385, 68, true),
         // Continuation of row 1 split across page break
-        box('phần đuôi', 245, 93),
+        { ...box('phần đuôi', 245, 93), conf: 68 },
         // Separate new row that happens to have blank STT
         box('11/2025/TLST-DS', 95, 118),
         box('DS', 185, 118),
@@ -371,6 +371,29 @@ describe('parsePdfLayout', () => {
       ['1', '10/2025/TLST-DS', 'DS', 'Phần đầu\nphần đuôi', 'An'],
       ['', '11/2025/TLST-DS', 'DS', 'Vụ mới', 'An'],
     ])
+    const scores = res.sections[0].confs![0]
+    expect(scores[2][0]).toStrictEqual({ src: [{ page: 1, x: 50, y: 110, w: 40, h: 25 }] })
+    expect(scores[1][2]).toStrictEqual({
+      conf: 0,
+      src: [
+        { page: 0, x: 180, y: 105, w: 60, h: 25 },
+        { page: 1, x: 180, y: 85, w: 60, h: 25 },
+      ],
+    })
+    expect(scores[1][3]).toEqual({
+      conf: 68,
+      src: [
+        { page: 0, x: 240, y: 105, w: 140, h: 25 },
+        { page: 1, x: 240, y: 85, w: 140, h: 25 },
+      ],
+    })
+
+    const missingStart = { ...p1, items: p1.items.filter((b) => b.str !== 'Phần đầu') }
+    const merged = parsePdfLayout([missingStart, p2]).sections[0].confs![0][1][3]
+    expect(merged).toStrictEqual({ conf: 68, src: scores[1][3]!.src })
+
+    const textPage = { ...p2, items: p2.items.map((b) => ({ ...b, conf: undefined })) }
+    expect(parsePdfLayout([textPage]).sections[0].confs![0][2][0]).toBeUndefined()
   })
 })
 

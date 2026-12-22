@@ -1,7 +1,12 @@
 import JSZip from 'jszip'
 
 export type Table = string[][]
-export type TableConfs = (number | undefined)[][]
+export interface CellOcr {
+  conf?: number
+  /** Table cell bounds in points, zero-based page. */
+  src: { page: number; x: number; y: number; w: number; h: number }[]
+}
+export type TableConfs = (CellOcr | undefined)[][]
 export interface Section {
   title: string
   tables: Table[]
@@ -123,6 +128,10 @@ const isSectionRow = (text: string) =>
 
 /** Parse document.xml into sections. A table belongs to the nearest heading above it. */
 export function parseDocumentXml(xml: string): Section[] {
+  return buildSections(documentXmlToItems(xml))
+}
+
+export function documentXmlToItems(xml: string): Item[] {
   // drop the <?xml …?> declaration: some generators write version='1.0' (single quotes) which not every parser accepts
   const doc = new DOMParser().parseFromString(xml.replace(/^﻿?\s*<\?xml[^>]*\?>/, ''), 'application/xml')
   const body = doc.getElementsByTagName('w:body')[0]
@@ -144,7 +153,7 @@ export function parseDocumentXml(xml: string): Section[] {
     const h = headingOf(b, text)
     return h ? { kind: 'h', h } : { kind: 'p', text }
   })
-  return buildSections(items)
+  return items
 }
 
 /** Group extracted blocks/items into sections, splitting merged section rows and joining page-split tables. */
@@ -157,13 +166,22 @@ export function buildSections(items: Item[]): Section[] {
     sections.push({ title, tables: [], level })
     current = sections[sections.length - 1]
   }
+  const tableConfs = (section: Section, index: number) => {
+    section.confs ??= []
+    while (section.confs.length <= index) section.confs.push([])
+    return section.confs[index]
+  }
   const addTable = (t: Table, c?: TableConfs) => {
     const prev = current?.tables.at(-1)
     // table split across pages: no header, first cell is a row number, same width → continue previous
-    if (prev && t.length && /^\d+\.?$/.test(t[0][0]) && t[0].length === prev[0].length) {
+    if (current && prev && t.length && /^\d+\.?$/.test(t[0][0]) && t[0].length === prev[0].length) {
+      const index = current.tables.length - 1
+      if (c || current.confs?.[index]) {
+        const prevC = tableConfs(current, index)
+        while (prevC.length < prev.length) prevC.push([])
+        prevC.push(...(c ?? t.map(() => [])))
+      }
       prev.push(...t)
-      const prevC = current?.confs?.at(-1)
-      if (prevC && c) prevC.push(...c)
       return
     }
     // a real data table has a header plus at least one row; 1-row tables are letterheads/signatures
@@ -173,11 +191,7 @@ export function buildSections(items: Item[]): Section[] {
       open(lastPara.length <= 120 ? lastPara : '')
     }
     current!.tables.push(t)
-    if (c) {
-      if (!current!.confs) current!.confs = []
-      while (current!.confs.length < current!.tables.length - 1) current!.confs.push([])
-      current!.confs.push(c)
-    }
+    if (c) tableConfs(current!, current!.tables.length - 1).push(...c)
   }
 
   for (const it of items) {
@@ -220,10 +234,18 @@ export function buildSections(items: Item[]): Section[] {
 }
 
 export async function parseDocx(data: ArrayBuffer | Uint8Array): Promise<Section[]> {
+  return parseDocumentXml(await readDocumentXml(data))
+}
+
+export async function readDocxItems(data: ArrayBuffer | Uint8Array): Promise<Item[]> {
+  return documentXmlToItems(await readDocumentXml(data))
+}
+
+async function readDocumentXml(data: ArrayBuffer | Uint8Array): Promise<string> {
   const zip = await JSZip.loadAsync(data)
   const xml = await zip.file('word/document.xml')?.async('string')
   if (!xml) throw new Error('Không đọc được nội dung Word (chỉ hỗ trợ .docx)')
-  return parseDocumentXml(xml)
+  return xml
 }
 
 // "I. ", "1. ", multi-level "1.1. " / "2.2) "
@@ -303,8 +325,6 @@ export function reportInfo(xml: string): ReportInfo {
 
 /** .docx → sections + report header info. */
 export async function parseDocxFile(data: ArrayBuffer | Uint8Array): Promise<{ sections: Section[]; info: ReportInfo }> {
-  const zip = await JSZip.loadAsync(data)
-  const xml = await zip.file('word/document.xml')?.async('string')
-  if (!xml) throw new Error('Không đọc được nội dung Word (chỉ hỗ trợ .docx)')
+  const xml = await readDocumentXml(data)
   return { sections: parseDocumentXml(xml), info: reportInfo(xml) }
 }

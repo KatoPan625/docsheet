@@ -1,8 +1,3 @@
-/**
- * Report template: how to recognise the columns that matter, and how to normalise case types.
- * Everything report-specific lives here so another report layout can be supported by
- * swapping this object (future: user-defined templates).
- */
 export interface Template {
   /** column role → header keywords (lower-case, matched against all header lines of the column) */
   columns: { caseNo: string[]; caseType: string[]; judge: string[] }
@@ -10,20 +5,75 @@ export interface Template {
   caseTypes: [RegExp, string][]
 }
 
-export const COURT_REPORT: Template = {
+export interface TemplateConfig {
+  name: string
+  columns: Template['columns']
+  caseTypes: { code: string; labels: string[] }[]
+}
+
+export const COURT_CONFIG: TemplateConfig = {
+  name: 'Báo cáo tòa án',
   columns: {
     caseNo: ['ngày thụ lý', 'số thụ lý', 'thụ lý'],
     caseType: ['loại án', 'loại vụ'],
     judge: ['thẩm phán'],
   },
   caseTypes: [
-    [/^(ds|dân sự)$/i, 'DS'],
-    [/^(hs|hình sự)$/i, 'HS'],
-    [/^(hngđ|hngd|hôn nhân.*)$/i, 'HNGĐ'],
-    [/^(kdtm|kinh doanh.*)$/i, 'KDTM'],
-    [/^(hc|hành chính)$/i, 'HC'],
-    [/^(lđ|ld|lao động)$/i, 'LĐ'],
+    { code: 'DS', labels: ['ds', 'dân sự'] },
+    { code: 'HS', labels: ['hs', 'hình sự'] },
+    { code: 'HNGĐ', labels: ['hngđ', 'hngd', 'hôn nhân*'] },
+    { code: 'KDTM', labels: ['kdtm', 'kinh doanh*'] },
+    { code: 'HC', labels: ['hc', 'hành chính'] },
+    { code: 'LĐ', labels: ['lđ', 'ld', 'lao động'] },
   ],
+}
+
+function fields(value: unknown, keys: string[], path: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.keys(value).length !== keys.length || keys.some((key) => !Object.hasOwn(value, key))) {
+    throw new Error(`${path} phải có đúng các trường ${keys.join(', ')}`)
+  }
+  return value as Record<string, unknown>
+}
+
+function text(value: unknown, path: string): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > 256) {
+    throw new Error(`${path} phải là chuỗi không trống, tối đa 256 ký tự`)
+  }
+  return value.trim()
+}
+
+function strings(value: unknown, path: string): string[] {
+  if (!Array.isArray(value)) throw new Error(`${path} phải là danh sách chuỗi`)
+  return value.map((v, i) => text(v, `${path}[${i}]`))
+}
+
+export function parseTemplateConfig(json: string): TemplateConfig {
+  if (json.length > 100_000) throw new Error('Mẫu vượt quá 100.000 ký tự')
+  let value: unknown
+  try {
+    value = JSON.parse(json)
+  } catch {
+    throw new Error('JSON của mẫu báo cáo không hợp lệ')
+  }
+  const config = fields(value, ['name', 'columns', 'caseTypes'], 'Mẫu')
+  const cols = fields(config.columns, ['caseNo', 'caseType', 'judge'], 'columns')
+  if (!Array.isArray(config.caseTypes)) throw new Error('caseTypes phải là danh sách')
+  return {
+    name: text(config.name, 'name'),
+    columns: {
+      caseNo: strings(cols.caseNo, 'columns.caseNo'),
+      caseType: strings(cols.caseType, 'columns.caseType'),
+      judge: strings(cols.judge, 'columns.judge'),
+    },
+    caseTypes: config.caseTypes.map((item, i) => {
+      const path = `caseTypes[${i}]`
+      const entry = fields(item, ['code', 'labels'], path)
+      const labels = strings(entry.labels, path + '.labels')
+      if (!labels.length || labels.includes('*')) throw new Error(`${path} cần nhãn có nội dung`)
+      return { code: text(entry.code, path + '.code'), labels }
+    }),
+  }
 }
 
 export interface Roles {
@@ -38,6 +88,23 @@ const fold = (s: string) =>
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/đ/g, 'd')
+
+export function compileTemplate(config: TemplateConfig): Template {
+  const { caseNo, caseType, judge } = config.columns
+  const pattern = (label: string) => {
+    const prefix = label.endsWith('*')
+    const literal = prefix ? label.slice(0, -1) : label
+    return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + (prefix ? '.*' : '')
+  }
+  return {
+    columns: { caseNo: caseNo.map(norm), caseType: caseType.map(norm), judge: judge.map(norm) },
+    caseTypes: config.caseTypes.flatMap(({ code, labels }) =>
+      labels.map((label): [RegExp, string] => [new RegExp('^' + pattern(label) + '$', 'i'), code]),
+    ),
+  }
+}
+
+export const COURT_REPORT = compileTemplate(COURT_CONFIG)
 
 /** Find role columns from the header lines (a 2-line header is read top + bottom). */
 export function detectRoles(header: string[][], t: Template = COURT_REPORT): Roles {

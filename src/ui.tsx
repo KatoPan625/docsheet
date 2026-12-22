@@ -1,0 +1,357 @@
+import { useEffect, useRef, useState } from 'react'
+import { baseName, download } from './download'
+import { sheetsToXlsx, type Mark, type Sheet } from './excel/xlsx'
+import { documentToMarkdown } from './extract/documentToMarkdown'
+import { googleConfigured, pushToGoogleSheet } from './google/sheets'
+
+export function Spinner() {
+  return <span className="spinner" aria-hidden="true" />
+}
+
+export function ChevronIcon() {
+  return (
+    <svg className="chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 3.5l4.5 4.5L6 12.5" />
+    </svg>
+  )
+}
+
+export function DropZone({
+  accept,
+  multiple,
+  onFiles,
+  label,
+  hint,
+  cta = 'Chọn file',
+  compact,
+  primary,
+  disabled,
+}: {
+  accept: string
+  multiple?: boolean
+  onFiles: (f: File[]) => void
+  label: string
+  hint?: string
+  cta?: string
+  compact?: boolean
+  primary?: boolean
+  disabled?: boolean
+}) {
+  const [over, setOver] = useState(false)
+  const cls = ['drop', over ? 'over' : '', compact ? 'drop-compact' : '', primary ? 'primary' : '', disabled ? 'disabled' : '']
+    .filter(Boolean)
+    .join(' ')
+
+  return (
+    <label
+      className={cls}
+      onDragOver={(e) => {
+        e.preventDefault()
+        if (!disabled) setOver(true)
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        setOver(false)
+        if (!disabled) onFiles(Array.from(e.dataTransfer.files))
+      }}
+    >
+      <input
+        className="sr-only"
+        type="file"
+        accept={accept}
+        multiple={multiple}
+        disabled={disabled}
+        onChange={(e) => {
+          if (!disabled) onFiles(Array.from(e.target.files ?? []))
+          e.target.value = ''
+        }}
+      />
+      {compact ? (
+        <>
+          <span className="drop-compact-text">
+            <span className="drop-title">{label}</span>
+            {hint && <span className="drop-hint">{hint}</span>}
+          </span>
+          <span className="drop-cta">{cta}</span>
+        </>
+      ) : (
+        <>
+          <span className="drop-title">{label}</span>
+          <span className="drop-cta">{cta}</span>
+          {hint && <span className="drop-hint">{hint}</span>}
+        </>
+      )}
+    </label>
+  )
+}
+
+/** Shared export buttons: download .xlsx / push to a new Google Sheet. */
+export function ExportButtons({
+  title,
+  sheets,
+  primary = true,
+  onExported,
+}: {
+  title: string
+  sheets: Sheet[]
+  primary?: boolean
+  onExported?: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [link, setLink] = useState('')
+  const [err, setErr] = useState('')
+  const downloadXlsx = async () => {
+    download(await sheetsToXlsx(sheets), title + '.xlsx')
+    onExported?.()
+  }
+  const push = async () => {
+    setBusy(true)
+    setErr('')
+    try {
+      const r = await pushToGoogleSheet(title, sheets)
+      setLink(r.url)
+      if (r.warning) setErr(r.warning)
+      onExported?.()
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="actions">
+      <button type="button" className={primary ? 'primary' : undefined} onClick={downloadXlsx}>
+        Tải Excel
+      </button>
+      <button
+        type="button"
+        onClick={push}
+        disabled={busy || !googleConfigured()}
+        title={googleConfigured() ? '' : 'Chưa cấu hình Google Client ID'}
+      >
+        {busy ? 'Đang đẩy…' : 'Đẩy lên Google Sheet'}
+      </button>
+      {link && (
+        <a href={link} target="_blank" rel="noreferrer">
+          Mở Google Sheet
+        </a>
+      )}
+      {err && <span className="error">{err}</span>}
+    </div>
+  )
+}
+
+/** Export a single .docx/.pdf file directly to Markdown using the original File. */
+export function MarkdownButton({ file }: { file: File }) {
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState('')
+  const [err, setErr] = useState('')
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  const lower = file.name.toLowerCase()
+  if (!lower.endsWith('.docx') && !lower.endsWith('.pdf')) return null
+
+  const run = async () => {
+    if (busy) return
+    setBusy(true)
+    setErr('')
+    setStatus('Đang đọc…')
+    try {
+      const { markdown } = await documentToMarkdown(file, {
+        onProgress: (p) => {
+          if (mountedRef.current) setStatus(p.detail)
+        },
+      })
+      if (!mountedRef.current) return
+      download(
+        new Blob([markdown], { type: 'text/markdown;charset=utf-8' }),
+        `${baseName(file.name) || 'tai-lieu'}.md`,
+      )
+    } catch (e) {
+      if (mountedRef.current) setErr((e as Error).message)
+    } finally {
+      if (mountedRef.current) {
+        setBusy(false)
+        setStatus('')
+      }
+    }
+  }
+
+  return (
+    <span className="md-btn-wrap">
+      <button type="button" disabled={busy} onClick={run}>
+        {busy ? 'Đang tạo Markdown…' : 'Tải Markdown'}
+      </button>
+      {busy && status && (
+        <span className="progress-row">
+          <Spinner />
+          <span>{status}</span>
+        </span>
+      )}
+      {err && <span className="error">{err}</span>}
+    </span>
+  )
+}
+
+export function Preview({
+  rows,
+  max = 8,
+  bold = [0],
+  marks = [],
+  cells,
+  sheetName,
+  onCellSelect,
+}: {
+  rows: string[][]
+  max?: number
+  bold?: number[]
+  marks?: Mark[]
+  cells?: Sheet['cells']
+  sheetName?: string
+  onCellSelect?: (row: number, col: number, trigger: HTMLElement) => void
+}) {
+  if (!rows.length) return <p className="muted">(trống)</p>
+  const width = Math.max(...rows.map((r) => r.length))
+  const markAt = (r: number, c: number) => marks.filter((m) => m.row === r && m.col === c)
+  return (
+    <div className="scroll">
+      <table>
+        <tbody>
+          {rows.slice(0, max).map((r, i) => (
+            <tr key={i} className={bold.includes(i) ? 'head' : ''}>
+              {r.length === 1 ? (
+                <td colSpan={width} className="title">
+                  {r[0]}
+                </td>
+              ) : (
+                r.map((c, j) => {
+                  const ms = markAt(i, j)
+                  const editable = Boolean(onCellSelect && cells?.[i]?.[j])
+                  const cls = [
+                    ms.length ? (ms.some((m) => m.level === 'error') ? 'mark-error' : 'mark-warn') : '',
+                    editable ? 'editable' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ') || undefined
+                  const title = [
+                    ...ms.map((m) => m.msg),
+                    ...(editable ? ['Bấm hoặc Enter để sửa ô'] : []),
+                  ].join('\n') || undefined
+                  if (!editable) {
+                    return (
+                      <td key={j} className={cls} title={title}>
+                        {c}
+                      </td>
+                    )
+                  }
+                  return (
+                    <td
+                      key={j}
+                      className={cls}
+                      title={title}
+                      tabIndex={0}
+                      role="button"
+                      data-cell-key={`${sheetName ?? ''}:${i}:${j}`}
+                      onClick={(e) => onCellSelect!(i, j, e.currentTarget)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          onCellSelect!(i, j, e.currentTarget)
+                        }
+                      }}
+                    >
+                      {c}
+                    </td>
+                  )
+                })
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.length > max && <p className="muted">Còn {rows.length - max} dòng nữa</p>}
+    </div>
+  )
+}
+
+export function SheetList({
+  sheets,
+  max,
+  onCellSelect,
+}: {
+  sheets: Sheet[]
+  max?: number
+  onCellSelect?: (sheetName: string, row: number, col: number, trigger: HTMLElement) => void
+}) {
+  return (
+    <div>
+      {sheets.map((s) => (
+        <details key={s.name} className="sheet-details">
+          <summary>
+            <span className="summary-main">
+              <span>
+                Sheet <b>{s.name}</b>
+              </span>
+              <span className="muted">{s.rows.length} dòng</span>
+              {!!s.marks?.length && <span className="error">{s.marks.length} ô cần xem</span>}
+            </span>
+            <ChevronIcon />
+          </summary>
+          <Preview
+            rows={s.rows}
+            bold={s.headerRows}
+            marks={s.marks}
+            max={max}
+            cells={s.cells}
+            sheetName={s.name}
+            onCellSelect={onCellSelect ? (r, c, el) => onCellSelect(s.name, r, c, el) : undefined}
+          />
+        </details>
+      ))}
+    </div>
+  )
+}
+
+/** Checkbox list in a dropdown; nothing ticked = all. */
+export function MultiPick({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string
+  options: string[]
+  value: string[]
+  onChange: (v: string[]) => void
+}) {
+  return (
+    <details className="pick">
+      <summary>
+        <span>
+          {label}: {value.length ? `${value.length} đã chọn` : 'Tất cả'}
+        </span>
+        <ChevronIcon />
+      </summary>
+      <div className="pick-list">
+        {options.map((o) => (
+          <label key={o} className="check">
+            <input
+              type="checkbox"
+              checked={value.includes(o)}
+              onChange={(e) => onChange(e.target.checked ? [...value, o] : value.filter((x) => x !== o))}
+            />
+            {o}
+          </label>
+        ))}
+      </div>
+    </details>
+  )
+}

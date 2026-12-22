@@ -1,8 +1,14 @@
 # DocSheet
 
-Website chuyển các bảng trong file Word (`.docx`) và file PDF (`.pdf`, bao gồm cả PDF có lớp chữ và PDF dạng ảnh scan) sang Excel (mỗi mục = 1 sheet), so sánh danh sách giữa 2 file và đẩy kết quả lên Google Sheet.
+Ứng dụng web xử lý bảng biểu và tài liệu ngay trong trình duyệt: chuyển Word (`.docx`), PDF (kể cả PDF ảnh scan), Excel báo cáo (`.xlsx`) và ảnh chụp sang Excel / Google Sheet; sửa ô trực tiếp kèm ảnh cắt từ bản gốc; tùy chỉnh mẫu báo cáo; xuất Markdown (`.md`); so sánh hai danh sách hoặc hai kỳ báo cáo; gộp, tách, xoay trang PDF.
 
-File (kể cả OCR tiếng Việt cho PDF ảnh scan) được xử lý **hoàn toàn ngay trong trình duyệt**, không upload lên máy chủ và không gọi CDN bên ngoài. Dữ liệu chỉ rời máy khi bấm "Đẩy lên Google Sheet" (gửi thẳng tới Google Drive của người dùng).
+Mọi file (kể cả OCR tiếng Việt) được xử lý **hoàn toàn ngay trong trình duyệt**, không upload lên máy chủ và không gọi CDN bên ngoài. Dữ liệu chỉ rời máy khi bấm "Đẩy lên Google Sheet" (gửi thẳng tới Google Drive của người dùng).
+
+## Chạy ngoại tuyến & cài như ứng dụng (PWA)
+
+- Sau lần mở đầu tiên trên HTTPS (hoặc bản build production), Service Worker (`public/sw.js`) lưu sẵn giao diện và bộ dữ liệu OCR tiếng Việt cục bộ để ứng dụng **chạy được ngoại tuyến**.
+- Có thể cài DocSheet như ứng dụng trên máy tính/điện thoại (manifest `public/manifest.webmanifest`, icon 192×192 và 512×512).
+- Khi cần đẩy lên Google Sheet vẫn cần kết nối mạng.
 
 ## Chạy trên máy
 
@@ -11,7 +17,11 @@ npm install
 npm run dev
 ```
 
-Mở http://localhost:5173. Kiểm thử: `npm test`. Build: `npm run build` (ra thư mục `dist/`).
+Mở http://localhost:5173. Kiểm thử: `npm test`. Kiểm tra kiểu: `npx tsc -b`. Lint: `npm run lint`. Build: `npm run build` (ra thư mục `dist/`).
+
+## Chức năng và cách dùng
+
+Xem [HUONG-DAN.md](HUONG-DAN.md).
 
 ## Cách tách mục
 
@@ -21,26 +31,10 @@ Mở http://localhost:5173. Kiểm thử: `npm test`. Build: `npm run build` (ra
 - Nhiều bảng trong cùng một mục → xếp chồng trên cùng sheet, cách 1 dòng trống.
 - Ô gộp dọc được điền lại giá trị ở các dòng bên dưới.
 
-## Gộp nhiều file
-
-Khi thả từ 2 file trở lên, thẻ **Tổng hợp** gộp các mục cùng tên của mọi file vào cùng một sheet:
-- Tiêu đề cột lấy từ file đầu tiên có bảng; cảnh báo nếu file khác có cột khác.
-- Đánh lại STT liên tục.
-- Bỏ dòng mẫu trống (STT "0", hoặc chỉ có STT / tên thẩm phán).
-- Mục ghi "Không có" vẫn có sheet (chỉ có tiêu đề cột).
-
-## Báo cáo tổng hợp (thẻ viền xanh)
-
-- **Lọc / sắp xếp** trước khi xuất: theo Thẩm phán, Loại án, Năm thụ lý; STT đánh lại sau khi lọc.
-- **Cột Thẩm phán / Đơn vị** lấy từ dòng "Họ và tên Thẩm phán: … Đơn vị (1): …" của từng báo cáo (tắt được).
-- **Kiểm tra dữ liệu**: thiếu số thụ lý (lỗi), ngày không tồn tại như 31/02 (lỗi), trùng số thụ lý giữa các mục/file (lỗi), ô thẩm phán trống (cảnh báo). Ô bị đánh dấu được tô màu và có ghi chú trong Excel/Google Sheet.
-- **Sheet "Thống kê"**: số hồ sơ theo Thẩm phán, Loại án, Năm thụ lý × từng mục, có dòng tổng.
-- Báo cáo có nhiều thẩm phán ("A; B") → thống kê theo tên ở cột THẨM PHÁN của từng dòng.
-
 ## Mở rộng
 
 - Định dạng đầu vào mới: thêm một reader trong `src/extract/index.ts` trả về `{ sections, info }` (PDF có lớp chữ tại `src/pdf/parsePdf.ts`; nhận dạng ảnh scan bằng `tesseract.js` cục bộ tại `src/pdf/ocrPdf.ts` và `src/pdf/ocrImage.ts`).
-- Mẫu báo cáo khác: nhận diện cột và mã loại án nằm trong `src/report/template.ts` (`COURT_REPORT`).
+- Mẫu báo cáo mặc định: nằm trong `src/report/template.ts` (`COURT_CONFIG`).
 
 ## Cài đặt Google Sheet (làm 1 lần)
 
@@ -84,8 +78,11 @@ Vercel tự nhận Vite (build `npm run build`, output `dist`). Sau khi có doma
 
 ## Giới hạn
 
-- Chỉ đọc `.docx` và `.pdf` có bảng kẻ khung (file `.doc` cũ: mở bằng Word → Save As `.docx`).
-- PDF ảnh scan được OCR tiếng Việt ngay trong trình duyệt (khoảng 2–3 giây/trang). Nên scan **300 dpi, thang xám, sạch**: với bản như vậy, số mục, số dòng và cột Thẩm phán đọc đúng, còn sai sót chủ yếu ở dấu tiếng Việt (vd "kiến" → "kiên"). Bản scan nhiều đốm bẩn hoặc độ phân giải thấp (200 dpi) có thể đọc sai cả cấu trúc bảng. Ô có độ tin cậy thấp được tô màu trong mục Kiểm tra dữ liệu để rà lại.
-- Bảng không kẻ khung trong bản scan không nhận ra được ("Không tìm thấy bảng có kẻ khung").
-- So sánh từng cặp mục/sheet một (chưa gộp cả file).
-- Nhận diện mục dựa trên quy ước phổ biến; file có cấu trúc khác cần chỉnh `src/docx/parseDocx.ts`.
+- Chỉ đọc `.docx`, `.pdf` có bảng kẻ khung và `.xlsx` dạng báo cáo (file `.doc` cũ: mở bằng Word → Save As `.docx`).
+- PDF ảnh scan và ảnh chụp được OCR tiếng Việt ngay trong trình duyệt (khoảng 2–3 giây/trang). Nên dùng bản **300 dpi, thang xám, sạch** để đạt độ chính xác tốt nhất. Ô có độ tin cậy thấp được tô màu trong mục Kiểm tra dữ liệu để rà lại.
+- Bảng không kẻ khung trong bản scan hoặc ảnh không nhận ra được ("Không tìm thấy bảng có kẻ khung").
+- Chế độ **Hai danh sách** so sánh từng cặp mục/sheet một; để so sánh toàn bộ nhiều file theo kỳ hãy dùng chế độ **Hai kỳ báo cáo**.
+- Tab ảnh chưa hỗ trợ định dạng `.heic`/`.heif` (cần đổi sang JPG trước khi đưa vào).
+- OCR cục bộ đọc kém với chữ viết tay, ảnh mờ, tối hoặc nghiêng nhiều; cần rà soát lại nội dung trước khi sử dụng.
+- Tab Công cụ PDF không mở PDF có mật khẩu; chữ ký số và mục lục/biểu mẫu của PDF gốc có thể không còn sau khi ghép hoặc tách.
+- Việc cắt ảnh gốc khi sửa ô chỉ khả dụng cho nguồn PDF và ảnh chụp (các file `.docx`/`.xlsx` không có tọa độ ảnh gốc).

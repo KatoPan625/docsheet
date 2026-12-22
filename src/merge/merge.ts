@@ -1,4 +1,4 @@
-import type { ReportInfo, Section, Table } from '../docx/parseDocx'
+import type { TableConfs, ReportInfo, Section, Table } from '../docx/parseDocx'
 
 export interface SourceFile {
   name: string
@@ -9,7 +9,8 @@ export interface SourceFile {
 /** One case row with where it came from. */
 export interface Row {
   cells: string[]
-  confs?: (number | undefined)[]
+  origin: { file: number; section: number; table: number; row: number }
+  confs?: TableConfs[number]
   file: string // file name without extension
   info: ReportInfo
 }
@@ -43,9 +44,9 @@ export function groupFiles(files: SourceFile[]): { groups: Group[]; warnings: st
   const groups = new Map<string, { title: string; header: Table | null; rows: Row[] }>()
   const warnings: string[] = []
 
-  for (const f of files) {
+  for (const [fi, f] of files.entries()) {
     const file = f.name.replace(/\.[^.]+$/, '').trim()
-    for (const s of f.sections) {
+    for (const [si, s] of f.sections.entries()) {
       const key = sectionKey(s.title)
       let g = groups.get(key)
       if (!g) {
@@ -62,7 +63,8 @@ export function groupFiles(files: SourceFile[]): { groups: Group[]; warnings: st
           // template placeholder ("0", or only STT / only the judge's name filled): not a case
           if (r.slice(1).filter((c) => c.trim()).length < 2) return
           const rowConfs = dataConfs?.[ri]
-          g.rows.push(rowConfs ? { cells: r, confs: rowConfs, file, info: f.info ?? {} } : { cells: r, file, info: f.info ?? {} })
+          const origin = { file: fi, section: si, table: ti, row: header.length + ri }
+          g.rows.push({ cells: r, confs: rowConfs, origin, file, info: f.info ?? {} })
         })
       })
     }
@@ -73,7 +75,7 @@ export function groupFiles(files: SourceFile[]): { groups: Group[]; warnings: st
     groups: [...groups.values()].map((g) => {
       const width = Math.max(g.header?.[0]?.length ?? 0, ...g.rows.map((r) => r.cells.length))
       const pad = (r: string[]) => [...r, ...Array(Math.max(0, width - r.length)).fill('')]
-      const padC = (c?: (number | undefined)[]) =>
+      const padC = (c?: TableConfs[number]) =>
         c ? [...c, ...Array(Math.max(0, width - c.length)).fill(undefined)] : undefined
       return {
         title: g.title,

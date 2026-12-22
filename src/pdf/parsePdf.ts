@@ -486,13 +486,12 @@ function hasImageOps(fnArray: number[], OPS: Record<string, number>): boolean {
   return false
 }
 
-/** Parse PDF bytes using a provided pdfjs-dist module (browser or legacy Node build). */
-export async function parsePdfWithLib(
+async function readPages(
   data: ArrayBuffer | Uint8Array,
   pdfjs: PdfjsLibLike,
   fileName?: string,
   opts?: ParsePdfOptions,
-): Promise<{ sections: Section[]; info: ReportInfo; ocr?: OcrSummary }> {
+): Promise<{ pages: PageLayout[]; ocr?: OcrSummary }> {
   const bytes = data instanceof Uint8Array ? new Uint8Array(data) : new Uint8Array(data)
   let task: PdfjsLoadingTaskLike | null = null
   let pdf: PdfjsDocumentLike | null = null
@@ -515,13 +514,10 @@ export async function parsePdfWithLib(
       throw err
     }
 
-    const pages: PageLayout[] = []
-    let pagesOcred = 0
-    let confSum = 0
-    let confCount = 0
-
-    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-      const page = await pdf.getPage(pageNum)
+    const doc = pdf
+    type PageRead = { layout: PageLayout; ocr?: { confSum: number; confCount: number } }
+    const readPage = async (pageNum: number): Promise<PageRead> => {
+      const page = await doc.getPage(pageNum)
       try {
         const viewport = page.getViewport({ scale: 1 })
         const baseTransform = viewport.transform as Matrix
@@ -598,21 +594,34 @@ export async function parsePdfWithLib(
         if (nonWsChars < 10 && hasImageOps(opList.fnArray, pdfjs.OPS) && opts?.ocrPage) {
           const ocrRes = await opts.ocrPage(page, {
             pageNum,
-            totalPages: pdf.numPages,
+            totalPages: doc.numPages,
             fileName: fileName ?? 'PDF',
             onProgress: opts.onProgress,
           })
-          pages.push(ocrRes.layout)
-          pagesOcred++
-          confSum += ocrRes.confSum
-          confCount += ocrRes.confCount
-        } else {
-          pages.push({ width: viewport.width, height: viewport.height, items, hLines, vLines })
+          return { layout: ocrRes.layout, ocr: { confSum: ocrRes.confSum, confCount: ocrRes.confCount } }
         }
+        return { layout: { width: viewport.width, height: viewport.height, items, hLines, vLines } }
       } finally {
         page.cleanup?.()
       }
     }
+
+    // Two pages in flight: while the OCR workers read one scanned page, the main thread renders and
+    // prepares the next one. Pages keep their order.
+    const PAGES_IN_FLIGHT = 2
+    const reads: Promise<PageRead>[] = []
+    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+      if (reads.length >= PAGES_IN_FLIGHT) await reads[reads.length - PAGES_IN_FLIGHT]
+      const read = readPage(pageNum)
+      read.catch(() => {}) // a failure is reported by the awaits; avoid an unhandled rejection meanwhile
+      reads.push(read)
+    }
+    const done = await Promise.all(reads)
+    const pages: PageLayout[] = done.map((d) => d.layout)
+    const ocrDone = done.filter((d) => d.ocr)
+    const pagesOcred = ocrDone.length
+    const confSum = ocrDone.reduce((a, d) => a + d.ocr!.confSum, 0)
+    const confCount = ocrDone.reduce((a, d) => a + d.ocr!.confCount, 0)
 
     if (pagesOcred > 0 && !pages.some((p) => p.items.some((i) => i.str.trim().length > 0))) {
       throw new Error(
@@ -620,48 +629,64 @@ export async function parsePdfWithLib(
       )
     }
 
-    opts?.onProgress?.({
-      fileName: fileName ?? 'PDF',
-      stage: 'parsing',
-      detail: 'Đang dựng bảng…',
-    } satisfies ReadProgress)
-
-    const parsed = parsePdfLayout(pages, fileName)
-    if (pagesOcred > 0) {
-      for (const s of parsed.sections) {
-        s.title = normalizeOcrCellText(s.title)
-        for (const t of s.tables) {
-          for (let r = 0; r < t.length; r++) {
-            for (let c = 0; c < t[r].length; c++) {
-              t[r][c] = normalizeOcrCellText(t[r][c])
-            }
-          }
-        }
-      }
-    }
-    return {
-      ...parsed,
-      ...(pagesOcred > 0
-        ? {
-            ocr: {
-              pagesOcred,
-              avgConfidence: confCount ? Math.round(confSum / confCount) : 0,
-            },
-          }
-        : {}),
-    }
+    if (!pagesOcred) return { pages }
+    return { pages, ocr: { pagesOcred, avgConfidence: confCount ? Math.round(confSum / confCount) : 0 } }
   } finally {
     await pdf?.cleanup?.()
     await (pdf?.destroy?.() ?? task?.destroy?.())
   }
 }
 
-/** Browser entrypoint: dynamically imports pdfjs-dist and bundled worker; lazy-loads OCR only for scanned pages. */
-export async function parsePdfFile(
-  data: ArrayBuffer | Uint8Array,
+export function normalizeOcrSections(sections: Section[]): void {
+  for (const section of sections) {
+    section.title = normalizeOcrCellText(section.title)
+    for (const table of section.tables) {
+      for (const row of table) {
+        for (let i = 0; i < row.length; i++) row[i] = normalizeOcrCellText(row[i])
+      }
+    }
+  }
+}
+
+async function parsePages(
+  result: ReturnType<typeof readPages>,
   fileName?: string,
   opts?: ReadOptions,
 ): Promise<{ sections: Section[]; info: ReportInfo; ocr?: OcrSummary }> {
+  const { pages, ocr } = await result
+  opts?.onProgress?.({
+    fileName: fileName ?? 'PDF',
+    stage: 'parsing',
+    detail: 'Đang dựng bảng…',
+  } satisfies ReadProgress)
+  const parsed = parsePdfLayout(pages, fileName)
+  if (!ocr) return parsed
+  normalizeOcrSections(parsed.sections)
+  return { ...parsed, ocr }
+}
+
+export function parsePdfWithLib(
+  data: ArrayBuffer | Uint8Array,
+  pdfjs: PdfjsLibLike,
+  fileName?: string,
+  opts?: ParsePdfOptions,
+) {
+  return parsePages(readPages(data, pdfjs, fileName, opts), fileName, opts)
+}
+
+export function parsePdfFile(
+  data: ArrayBuffer | Uint8Array,
+  fileName?: string,
+  opts?: ReadOptions,
+) {
+  return parsePages(readPdfPages(data, fileName, opts), fileName, opts)
+}
+
+export async function readPdfPages(
+  data: ArrayBuffer | Uint8Array,
+  fileName?: string,
+  opts?: ReadOptions,
+) {
   const [pdfjs, workerMod] = await Promise.all([
     import('pdfjs-dist'),
     import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
@@ -671,5 +696,5 @@ export async function parsePdfFile(
     const mod = await import('./ocrPdf')
     return mod.ocrPdfPage(page, ctx)
   }
-  return parsePdfWithLib(data, pdfjs as unknown as PdfjsLibLike, fileName, { ...opts, ocrPage })
+  return readPages(data, pdfjs as unknown as PdfjsLibLike, fileName, { ...opts, ocrPage })
 }

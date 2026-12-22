@@ -320,9 +320,10 @@ export function enhanceGrayForOcr(gray: Uint8Array, width?: number, height?: num
 // Whole-word fixes for fixed words of the court report template that Tesseract misreads.
 // `\b` is ASCII-only in JS, so word edges are written as "no letter/digit next to it".
 const OCR_FIXES: [RegExp, string][] = [
+  [/SIT|STI|5TT/gu, 'STT'],
   [/KV[Il](\d+)/gu, 'KV1$1'],
   [/Thâm\s+phán/gu, 'Thẩm phán'],
-  [/THÂM\s+PHÁN/gu, 'THẨM PHÁN'],
+  [/TH[ÂẢ]M\s+PHÁN/gu, 'THẨM PHÁN'],
   [/th[ẳầâ]\s*m\s+định/gu, 'thẩm định'],
   [/Th[ẳầâ]\s*m\s+định/gu, 'Thẩm định'],
   [/TÓ\s+CHỨC/gu, 'TỔ CHỨC'],

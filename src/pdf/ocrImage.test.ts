@@ -442,6 +442,12 @@ describe('parsePdfWithLib OCR integration', () => {
     // word edges work next to Vietnamese letters (JS \b is ASCII-only), and parts of other words are left alone
     expect(normalizeOcrCellText('TP. THÀNH PHÔ HỖ CHÍ MINH')).toBe('TP. THÀNH PHỐ HỒ CHÍ MINH')
     expect(normalizeOcrCellText('THÀNH PHÔI')).toBe('THÀNH PHÔI')
+    expect(normalizeOcrCellText('SIT · STI · 5TT · SITE · sit · 15TT · STICK')).toBe(
+      'STT · STT · STT · SITE · sit · 15TT · STICK',
+    )
+    expect(normalizeOcrCellText('THẢM PHÁN · Thảm phán · thảm phán')).toBe(
+      'THẨM PHÁN · Thảm phán · thảm phán',
+    )
     expect(isOcrJunk('„', 95)).toBe(true)
     expect(isOcrJunk('-', 30)).toBe(true)
     expect(isOcrJunk('-', 90)).toBe(false)

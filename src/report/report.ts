@@ -1,7 +1,7 @@
 import { sheetNames } from '../docx/parseDocx'
 import type { Sheet } from '../excel/xlsx'
 import type { Group, Row } from '../merge/merge'
-import { caseTypeCode, detectRoles, type Roles } from './template'
+import { caseTypeCode, COURT_REPORT, detectRoles, type Roles, type Template } from './template'
 
 export interface Facts {
   judge: string // report header judge, else first line of the THẨM PHÁN cell, else file name
@@ -42,7 +42,7 @@ const NO_VALUE = '(trống)'
 /** unique, Vietnamese order, "(trống)" last */
 const sortVals = (xs: string[]) => [...new Set(xs.map((x) => x || NO_VALUE))].sort((a, b) => (a === NO_VALUE ? 1 : b === NO_VALUE ? -1 : collator.compare(a, b)))
 
-export function factsOf(r: Row, roles: Roles): Facts {
+export function factsOf(r: Row, roles: Roles, template: Template = COURT_REPORT): Facts {
   const cell = (i: number) => (i >= 0 ? (r.cells[i] ?? '').trim() : '')
   const caseNo = cell(roles.caseNo)
   const year =
@@ -55,7 +55,7 @@ export function factsOf(r: Row, roles: Roles): Facts {
   return {
     judge: (several ? tableJudge || r.info.judge : r.info.judge || tableJudge) || r.file,
     unit: r.info.unit ?? '',
-    caseType: caseTypeCode(cell(roles.caseType)),
+    caseType: caseTypeCode(cell(roles.caseType), template),
     year,
     caseNo,
   }
@@ -72,15 +72,15 @@ export function badDates(text: string): string[] {
   return out
 }
 
-const caseKey = (s: string) =>
+export const caseKey = (s: string) =>
   s.normalize('NFC').toLocaleLowerCase('vi').replace(/ngày/g, '').replace(/[\s.,:;–-]+/g, '')
 
 const sortValue = (f: Facts, k: SortKey) => (k === 'year' ? f.year || '9999' : k === 'judge' ? f.judge : f.caseType)
 
-export function buildReport(groups: Group[], view: View): Report {
+export function buildReport(groups: Group[], view: View, template: Template = COURT_REPORT): Report {
   const prepared = groups.map((g) => {
-    const roles = detectRoles(g.header)
-    return { g, roles, rows: g.rows.map((r) => ({ r, f: factsOf(r, roles) })) }
+    const roles = detectRoles(g.header, template)
+    return { g, roles, rows: g.rows.map((r) => ({ r, f: factsOf(r, roles, template) })) }
   })
   const all = prepared.flatMap((p) => p.rows.map((x) => x.f))
   const options = { judges: sortVals(all.map((f) => f.judge)), caseTypes: sortVals(all.map((f) => f.caseType)), years: sortVals(all.map((f) => f.year)) }
@@ -113,6 +113,12 @@ export function buildReport(groups: Group[], view: View): Report {
       headerRows: header.map((_, i) => 2 + i),
       hasTitle: true,
       marks: [],
+      cells: [
+        ...Array.from({ length: first }, () => []),
+        ...rows.map(({ r }) => r.cells.map((_, col) =>
+          sttCol && col === 0 ? undefined : { origin: r.origin, col, ocr: r.confs?.[col] },
+        )),
+      ],
     }
     const colName = (c: number) => header.map((h) => h[c] ?? '').join(' ').replace(/\s+/g, ' ').trim() || `Cột ${c + 1}`
     const mark = (row: number, col: number, level: Issue['level'], msg: string) => {
@@ -123,14 +129,14 @@ export function buildReport(groups: Group[], view: View): Report {
     rows.forEach(({ r, f }, i) => {
       const row = first + i
       if (roles.caseNo >= 0 && !f.caseNo) mark(row, roles.caseNo, 'error', 'Thiếu số, ngày thụ lý')
-      if (roles.judge >= 0 && !(r.cells[roles.judge] ?? '').trim())
-        r.info.judge
-          ? mark(row, roles.judge, 'warn', `Ô thẩm phán trống (theo báo cáo: ${r.info.judge})`)
-          : mark(row, roles.judge, 'error', 'Thiếu tên thẩm phán')
+      if (roles.judge >= 0 && !(r.cells[roles.judge] ?? '').trim()) {
+        if (r.info.judge) mark(row, roles.judge, 'warn', `Ô thẩm phán trống (theo báo cáo: ${r.info.judge})`)
+        else mark(row, roles.judge, 'error', 'Thiếu tên thẩm phán')
+      }
       r.cells.forEach((text, c) => {
         const bad = badDates(text)
         if (bad.length) mark(row, c, 'error', `Ngày không hợp lệ: ${bad.join(', ')}`)
-        const conf = r.confs?.[c]
+        const conf = r.confs?.[c]?.conf
         if (conf !== undefined && conf < 78 && text.trim()) {
           mark(row, c, 'warn', `OCR độ tin cậy thấp (${conf}%) — nên kiểm tra lại`)
         }

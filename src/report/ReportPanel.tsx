@@ -1,0 +1,429 @@
+import { useMemo, useRef, useState, type ReactNode } from 'react'
+import type { ReportInfo, Section } from '../docx/parseDocx'
+import { baseName } from '../download'
+import type { Sheet } from '../excel/xlsx'
+import type { OcrSummary } from '../extract'
+import { editCell } from '../merge/edit'
+import { groupFiles } from '../merge/merge'
+import { ChevronIcon, ExportButtons, MultiPick, SheetList } from '../ui'
+import type { CropSource } from './cellCrop'
+import { CellEditor, type CellEditorTarget } from './CellEditor'
+import { buildReport, type Issue, type SortKey, type View } from './report'
+import { TemplateEditor } from './TemplateEditor'
+import { useTemplate } from './useTemplate'
+
+type CellMeta = NonNullable<NonNullable<Sheet['cells']>[number][number]>
+
+export interface Converted {
+  id: number
+  name: string
+  sections: Section[]
+  info: ReportInfo
+  sheets: Sheet[]
+  ocr?: OcrSummary
+  error?: string
+  file?: File
+  source?: CropSource
+}
+
+interface CellRef {
+  sheetName: string
+  row: number
+  col: number
+}
+
+interface FlaggedCell extends CellRef {
+  sheetIdx: number
+  meta?: CellMeta
+}
+
+const ALL: View = { judges: [], caseTypes: [], years: [], sort: 'original', infoCols: true }
+
+function columnLabelOf(sheet: Sheet, col: number): string {
+  const name = sheet.headerRows
+    .map((r) => sheet.rows[r]?.[col] ?? '')
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return name || `Cột ${col + 1}`
+}
+
+function findIssueCell(sheets: Sheet[], issue: Issue): CellRef | null {
+  const sheet = sheets.find((s) => s.name === issue.sheet)
+  if (!sheet?.marks?.length) return null
+  for (const m of sheet.marks) {
+    if (m.level !== issue.level) continue
+    if ((sheet.rows[m.row]?.[0] ?? '') !== issue.stt) continue
+    const colLabel = columnLabelOf(sheet, m.col)
+    const msgMatch =
+      m.msg === issue.msg ||
+      (m.msg.startsWith('Trùng số thụ lý với:') &&
+        issue.msg.startsWith('Trùng với:') &&
+        m.msg.replace('Trùng số thụ lý với:', 'Trùng với:') === issue.msg)
+    if (!msgMatch) continue
+    if (colLabel !== issue.column && issue.column !== 'Số, ngày thụ lý') continue
+    if (sheet.cells?.[m.row]?.[m.col]) {
+      return { sheetName: sheet.name, row: m.row, col: m.col }
+    }
+  }
+  return null
+}
+
+function collectFlaggedCells(sheets: Sheet[]): FlaggedCell[] {
+  const out: FlaggedCell[] = []
+  const seen = new Set<string>()
+  for (let sheetIdx = 0; sheetIdx < sheets.length; sheetIdx++) {
+    const sheet = sheets[sheetIdx]
+    if (!sheet.marks?.length || !sheet.cells) continue
+    const sorted = [...sheet.marks].sort((a, b) => a.row - b.row || a.col - b.col)
+    for (const m of sorted) {
+      const meta = sheet.cells[m.row]?.[m.col]
+      if (!meta) continue
+      const key = `${sheet.name}:${m.row}:${m.col}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push({ sheetName: sheet.name, sheetIdx, row: m.row, col: m.col, meta })
+    }
+  }
+  return out
+}
+
+function sameOriginCell(a?: CellMeta, b?: CellMeta): boolean {
+  if (!a || !b) return false
+  return (
+    a.col === b.col &&
+    a.origin.file === b.origin.file &&
+    a.origin.section === b.origin.section &&
+    a.origin.table === b.origin.table &&
+    a.origin.row === b.origin.row
+  )
+}
+
+function pickNextFlagged(
+  flagged: FlaggedCell[],
+  current: { sheetIdx: number; sheetName: string; row: number; col: number },
+  excludeMeta?: CellMeta,
+): FlaggedCell | null {
+  const others = flagged.filter((c) => {
+    if (excludeMeta && c.meta) return !sameOriginCell(c.meta, excludeMeta)
+    return !(c.sheetName === current.sheetName && c.row === current.row && c.col === current.col)
+  })
+  if (!others.length) return null
+  const after = others.find(
+    (c) =>
+      c.sheetIdx > current.sheetIdx ||
+      (c.sheetIdx === current.sheetIdx &&
+        (c.row > current.row || (c.row === current.row && c.col > current.col))),
+  )
+  return after ?? others[0]
+}
+
+/** Merged report of every loaded file: filter / sort, data check, inline cell edit, template editor, export. */
+export function ReportPanel({
+  files,
+  title: customTitle,
+  extraActions,
+  onClear,
+  onFilesChange,
+}: {
+  files: Converted[]
+  title?: string
+  extraActions?: ReactNode
+  onClear: () => void
+  onFilesChange?: (next: Converted[]) => void
+}) {
+  const [view, setView] = useState<View>(ALL)
+  const [activeCell, setActiveCell] = useState<CellRef | null>(null)
+  const [editSeq, setEditSeq] = useState(0)
+  const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
+  const { template } = useTemplate()
+
+  const { groups, warnings } = useMemo(() => groupFiles(files), [files])
+  const report = useMemo(() => buildReport(groups, view, template), [groups, view, template])
+  const errors = report.issues.filter((i) => i.level === 'error').length
+  const warns = report.issues.length - errors
+  const filtered = view.judges.length + view.caseTypes.length + view.years.length > 0
+  const title = customTitle ?? (files.length > 1 ? `Tổng hợp ${files.length} file` : baseName(files[0].name))
+  const heading = customTitle ?? (files.length > 1 ? `Tổng hợp ${files.length} file` : files[0].name)
+  const ocrFiles = files.filter((f) => f.ocr?.pagesOcred)
+  const totalOcrPages = ocrFiles.reduce((s, f) => s + (f.ocr?.pagesOcred ?? 0), 0)
+  const avgOcrConf = ocrFiles.length
+    ? Math.round(
+        ocrFiles.reduce((s, f) => s + (f.ocr?.avgConfidence ?? 0) * (f.ocr?.pagesOcred ?? 0), 0) /
+          Math.max(1, totalOcrPages),
+      )
+    : 0
+
+  const flaggedCells = useMemo(() => collectFlaggedCells(report.sheets), [report.sheets])
+  const issueTargets = useMemo(
+    () => report.issues.map((issue) => findIssueCell(report.sheets, issue)),
+    [report.issues, report.sheets],
+  )
+
+  const restoreFocus = () => {
+    const el = returnFocusRef.current
+    returnFocusRef.current = null
+    if (el && el.isConnected) requestAnimationFrame(() => el.focus())
+  }
+
+  const openCell = (ref: CellRef, trigger?: HTMLElement) => {
+    if (trigger) returnFocusRef.current = trigger
+    setActiveCell(ref)
+    setEditSeq((n) => n + 1)
+  }
+
+  const closeEditor = () => {
+    setActiveCell(null)
+    restoreFocus()
+  }
+
+  const activeSheetIdx = activeCell ? report.sheets.findIndex((s) => s.name === activeCell.sheetName) : -1
+  const activeSheet = activeSheetIdx >= 0 ? report.sheets[activeSheetIdx] : undefined
+  const activeMeta = activeCell && activeSheet ? activeSheet.cells?.[activeCell.row]?.[activeCell.col] : undefined
+
+  const editorTarget: CellEditorTarget | null = useMemo(() => {
+    if (!activeCell || !activeSheet || !activeMeta) return null
+    const srcFile = files[activeMeta.origin.file]
+    return {
+      sheetName: activeSheet.name,
+      row: activeCell.row,
+      col: activeCell.col,
+      columnLabel: columnLabelOf(activeSheet, activeCell.col),
+      stt: activeSheet.rows[activeCell.row]?.[0] ?? '',
+      value: activeSheet.rows[activeCell.row]?.[activeCell.col] ?? '',
+      marks: (activeSheet.marks ?? []).filter((m) => m.row === activeCell.row && m.col === activeCell.col),
+      ocr: activeMeta.ocr,
+      source: srcFile?.source,
+    }
+  }, [activeCell, activeSheet, activeMeta, files])
+
+  const nextFlaggedCell = useMemo(() => {
+    if (!activeCell || activeSheetIdx < 0 || !flaggedCells.length) return null
+    return pickNextFlagged(
+      flaggedCells,
+      { sheetIdx: activeSheetIdx, sheetName: activeCell.sheetName, row: activeCell.row, col: activeCell.col },
+      activeMeta,
+    )
+  }, [activeCell, activeSheetIdx, flaggedCells, activeMeta])
+
+  const handleSaveCell = (value: string, advance: boolean) => {
+    if (!activeMeta || !activeCell || activeSheetIdx < 0 || !onFilesChange) {
+      closeEditor()
+      return
+    }
+    const nextFiles = editCell(files, activeMeta.origin, activeMeta.col, value)
+    onFilesChange(nextFiles)
+    setHasUnsavedEdits(true)
+
+    if (!advance) {
+      setActiveCell(null)
+      restoreFocus()
+      return
+    }
+
+    const nextReport = buildReport(groupFiles(nextFiles).groups, view, template)
+    const nextFlagged = collectFlaggedCells(nextReport.sheets)
+    const next = pickNextFlagged(
+      nextFlagged,
+      { sheetIdx: activeSheetIdx, sheetName: activeCell.sheetName, row: activeCell.row, col: activeCell.col },
+      activeMeta,
+    )
+    if (next) {
+      setActiveCell({ sheetName: next.sheetName, row: next.row, col: next.col })
+      setEditSeq((n) => n + 1)
+    } else {
+      setActiveCell(null)
+      restoreFocus()
+    }
+  }
+
+  const handleSkipCell = () => {
+    if (nextFlaggedCell) {
+      setActiveCell({ sheetName: nextFlaggedCell.sheetName, row: nextFlaggedCell.row, col: nextFlaggedCell.col })
+      setEditSeq((n) => n + 1)
+    } else {
+      closeEditor()
+    }
+  }
+
+  const handleClear = () => {
+    if (hasUnsavedEdits && !window.confirm('Bạn có thay đổi chưa xuất Excel/Google Sheet. Vẫn muốn xóa tất cả?')) {
+      return
+    }
+    setHasUnsavedEdits(false)
+    setActiveCell(null)
+    onClear()
+  }
+
+  const sessionKey = activeCell ? `${editSeq}:${activeCell.sheetName}:${activeCell.row}:${activeCell.col}` : ''
+
+  return (
+    <section className="card merged">
+      <header className="report-head">
+        <div className="report-meta">
+          <h3 className="report-title">{heading}</h3>
+          <p className="report-count">
+            Hiển thị <b>{report.shown}</b> / {report.total} hồ sơ
+            {filtered && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => setView({ ...ALL, sort: view.sort, infoCols: view.infoCols })}
+              >
+                Bỏ lọc
+              </button>
+            )}
+            {onFilesChange && <span> · Bấm hoặc Enter vào ô để sửa</span>}
+          </p>
+        </div>
+        <div className="report-export-bar">
+          <ExportButtons
+            title={title + (filtered ? ' (đã lọc)' : '')}
+            sheets={report.sheets}
+            onExported={() => setHasUnsavedEdits(false)}
+          />
+          {extraActions}
+          <button type="button" className="link danger" onClick={handleClear}>
+            Xóa tất cả
+          </button>
+        </div>
+      </header>
+
+      {totalOcrPages > 0 && (
+        <p className="ocr-note">
+          Đã nhận dạng chữ (OCR cục bộ) {totalOcrPages} trang scan, độ tin cậy trung bình ~{avgOcrConf}%. Nên rà soát lại số thụ lý, ngày tháng và dấu tiếng Việt.
+        </p>
+      )}
+      {warnings.map((w) => (
+        <p key={w} className="error">
+          {w}
+        </p>
+      ))}
+
+      <div className="filters">
+        <MultiPick
+          label="Thẩm phán"
+          options={report.options.judges}
+          value={view.judges}
+          onChange={(judges) => setView({ ...view, judges })}
+        />
+        <MultiPick
+          label="Loại án"
+          options={report.options.caseTypes}
+          value={view.caseTypes}
+          onChange={(caseTypes) => setView({ ...view, caseTypes })}
+        />
+        <MultiPick
+          label="Năm thụ lý"
+          options={report.options.years}
+          value={view.years}
+          onChange={(years) => setView({ ...view, years })}
+        />
+        <label className="check">
+          Sắp xếp
+          <select value={view.sort} onChange={(e) => setView({ ...view, sort: e.target.value as SortKey })}>
+            <option value="original">Thứ tự gốc</option>
+            <option value="year">Năm thụ lý (cũ đến mới)</option>
+            <option value="judge">Thẩm phán</option>
+            <option value="type">Loại án</option>
+          </select>
+        </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={view.infoCols}
+            onChange={(e) => setView({ ...view, infoCols: e.target.checked })}
+          />
+          Thêm cột Thẩm phán / Đơn vị
+        </label>
+      </div>
+
+      <div className="settings-group">
+        {report.issues.length ? (
+          <details className="settings-row issues">
+            <summary>
+              <span className="summary-main">
+                <span>Kiểm tra dữ liệu</span>
+                <span className="error">{errors} lỗi</span>
+                <span className="warn">{warns} cảnh báo</span>
+              </span>
+              <ChevronIcon />
+            </summary>
+            <div className="scroll">
+              <table>
+                <tbody>
+                  <tr className="head">
+                    <td>Sheet</td>
+                    <td>STT</td>
+                    <td>Cột</td>
+                    <td>Nội dung</td>
+                  </tr>
+                  {report.issues.map((i, k) => {
+                    const target = issueTargets[k]
+                    const clickable = Boolean(target && onFilesChange)
+                    return (
+                      <tr
+                        key={k}
+                        className={[i.level === 'error' ? 'mark-error' : 'mark-warn', clickable ? 'clickable' : '']
+                          .filter(Boolean)
+                          .join(' ')}
+                        tabIndex={clickable ? 0 : undefined}
+                        role={clickable ? 'button' : undefined}
+                        title={clickable ? 'Bấm hoặc Enter để mở ô cần sửa' : undefined}
+                        onClick={clickable ? (e) => openCell(target!, e.currentTarget) : undefined}
+                        onKeyDown={
+                          clickable
+                            ? (e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault()
+                                  openCell(target!, e.currentTarget)
+                                }
+                              }
+                            : undefined
+                        }
+                      >
+                        <td>{i.sheet}</td>
+                        <td>{i.stt}</td>
+                        <td>{i.column}</td>
+                        <td>{i.msg}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        ) : (
+          <div className="settings-row">
+            <div className="settings-row-static">
+              <span>Kiểm tra dữ liệu</span>
+              <span className="ok">Không phát hiện lỗi dữ liệu</span>
+            </div>
+          </div>
+        )}
+        <TemplateEditor />
+      </div>
+
+      <SheetList
+        sheets={report.sheets}
+        max={200}
+        onCellSelect={
+          onFilesChange
+            ? (sheetName, row, col, el) => openCell({ sheetName, row, col }, el)
+            : undefined
+        }
+      />
+
+      <CellEditor
+        target={editorTarget}
+        sessionKey={sessionKey}
+        hasNextIssue={Boolean(nextFlaggedCell)}
+        onSave={(val) => handleSaveCell(val, false)}
+        onSaveAndNext={(val) => handleSaveCell(val, true)}
+        onSkip={handleSkipCell}
+        onClose={closeEditor}
+      />
+    </section>
+  )
+}

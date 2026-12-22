@@ -1,7 +1,19 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import JSZip from 'jszip'
-import { parseDocx, parseDocumentXml, reportInfoFromLines, sheetNames } from './parseDocx'
+import { buildSections, parseDocx, parseDocumentXml, reportInfoFromLines, sheetNames } from './parseDocx'
+
+it('aligns OCR metadata when a text table continues on a scanned page', () => {
+  const cell = { conf: 72, src: [{ page: 1, x: 10, y: 20, w: 50, h: 15 }] }
+  const [section] = buildSections([
+    { kind: 'p', text: 'Mẫu' },
+    { kind: 't', rows: [['STT', 'Mã'], ['1', 'A']], spanRows: new Set() },
+    { kind: 'p', text: '' },
+    { kind: 't', rows: [['2', 'B']], spanRows: new Set(), confs: [[undefined, cell]] },
+  ])
+  expect(section.title).toBe('Mẫu')
+  expect(section.confs?.[0][2][1]).toEqual(cell)
+})
 
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 const doc = (body: string) => `<?xml version="1.0"?><w:document ${W}><w:body>${body}</w:body></w:document>`

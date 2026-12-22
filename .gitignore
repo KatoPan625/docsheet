@@ -34,3 +34,6 @@ samples/*
 
 .vercel
 .env*
+
+# local test images (may hold real data)
+src/test/

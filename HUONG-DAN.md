@@ -1,0 +1,59 @@
+# Hướng dẫn dùng DocSheet
+
+Trang web: https://docsheet-vn.vercel.app
+
+File được xử lý ngay trong trình duyệt, không tải lên máy chủ. Dữ liệu chỉ rời máy khi bạn bấm **Đẩy lên Google Sheet**, và khi đó đi thẳng tới Google Drive của bạn.
+
+## Bảng chức năng
+
+| Tab | Chức năng | Cách dùng | Kết quả |
+|---|---|---|---|
+| Bảng | Chuyển bảng Word, PDF sang Excel | Thả file `.docx`, `.pdf` (kể cả bản scan), bấm **Tải Excel** | `.xlsx`, mỗi mục một sheet, có sheet Thống kê |
+| Bảng | Gộp nhiều báo cáo | Thả nhiều file cùng lúc, gồm cả `.xlsx` cũ | Các mục cùng tên gộp vào một sheet, STT đánh lại |
+| Bảng | Lọc và sắp xếp | Chọn Thẩm phán, Loại án, Năm thụ lý hoặc Sắp xếp trước khi tải | File chỉ gồm hồ sơ đang hiển thị |
+| Bảng | Kiểm tra dữ liệu | Mở mục **Kiểm tra dữ liệu** | Danh sách ô thiếu số thụ lý, ngày sai, trùng số, OCR kém chắc chắn |
+| Bảng, Ảnh | Sửa ô kèm ảnh gốc | Bấm vào một ô hoặc một dòng lỗi, sửa, bấm **Lưu và xem ô tiếp** | Báo cáo và thống kê tính lại ngay |
+| Bảng | Chuyển Word, PDF sang Markdown | Bấm **Tải Markdown** ở file cần chuyển | `.md` có tiêu đề, đoạn văn và bảng |
+| Bảng | Đẩy lên Google Sheet | Bấm **Đẩy lên Google Sheet**, đăng nhập Google | Một Google Sheet mới trong Drive của bạn |
+| Bảng, Ảnh | Mẫu báo cáo riêng | Mở mục **Mẫu báo cáo**, sửa từ khóa tìm cột và mã loại án, bấm **Lưu** | Áp dụng cho các báo cáo trên máy này; xuất và nhập được `.json` |
+| So sánh | Hai danh sách | Chọn file A và B, chọn cột khóa, bấm **So sánh** | Người khớp, thiếu, trùng ở mỗi bên |
+| So sánh | Hai kỳ báo cáo | Chọn **Hai kỳ báo cáo**, thả file kỳ trước và kỳ sau | Hồ sơ mới, không còn trong danh sách, chuyển mục |
+| Ảnh | Gộp ảnh thành PDF | Thả ảnh, sắp thứ tự bằng nút mũi tên, bấm **Tải PDF** | Một PDF khổ A4, mỗi ảnh một trang |
+| Ảnh | Đọc chữ trong ảnh | Thả ảnh, bấm **Đọc chữ**, sửa nếu cần, bấm **Tải Markdown** hoặc **Chép** | Một file `.md` theo thứ tự ảnh |
+| Ảnh | Lấy bảng trong ảnh | Thả ảnh các trang theo thứ tự, bấm **Lấy bảng ra Excel** | Báo cáo như tab Bảng; bảng tràn trang được nối lại |
+| PDF | Tách, gộp, xoay, xóa trang | Thả một hay nhiều PDF, sắp xếp trang, bấm **Tải PDF** hoặc **Tách trang đã chọn** | PDF mới, file gốc không đổi |
+
+## Vài thao tác thường dùng
+
+### Rà một bản scan
+
+1. Thả PDF scan vào tab **Bảng** và đợi nhận dạng xong.
+2. Mở **Kiểm tra dữ liệu**, bấm dòng đầu tiên.
+3. So chữ trong ô với ảnh gốc phía trên, sửa nếu sai, bấm **Lưu và xem ô tiếp** (hoặc Ctrl+Enter).
+4. Hết ô cần xem thì bấm **Tải Excel**.
+
+Các sửa đổi chỉ nằm trên trang đang mở. Đóng tab trước khi tải Excel là mất.
+
+### Tách vài trang khỏi PDF
+
+Ở tab **PDF**, gõ khoảng trang như `1-3, 5, 8-` rồi bấm **Chọn**, sau đó bấm **Tách trang đã chọn**. `8-` nghĩa là từ trang 8 đến hết.
+
+### Cài như ứng dụng và dùng khi mất mạng
+
+Mở trang bằng Chrome hoặc Edge, bấm biểu tượng cài đặt ở thanh địa chỉ. Để nhận dạng chữ được cả khi mất mạng, hãy đọc thử một ảnh lúc còn mạng. Đẩy lên Google Sheet luôn cần mạng.
+
+Khi có bản mới, hãy đóng hết các tab DocSheet rồi mở lại.
+
+## Để nhận dạng chữ chính xác hơn
+
+- Bản scan: 300 dpi, thang xám, sạch, không nghiêng nhiều.
+- Ảnh chụp màn hình: phóng to trang lên 150–200% trước khi chụp.
+- Luôn soát lại số, ngày tháng, công thức, ký hiệu như `*` và dấu tiếng Việt.
+
+## Giới hạn
+
+- Không đọc được `.doc` cũ (mở bằng Word rồi lưu thành `.docx`), `.heic` (đổi sang JPG) và PDF có mật khẩu.
+- Bảng trong ảnh và bản scan phải có đường kẻ khung mới chuyển sang Excel được.
+- Chữ viết tay, ảnh mờ, bản scan nhiều đốm đọc kém.
+- Chữ ký số, mục lục và biểu mẫu của PDF gốc có thể mất sau khi tách hoặc gộp.
+- So sánh hai kỳ dựa vào số thụ lý, nên báo cáo phải có cột này.
