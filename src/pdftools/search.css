@@ -1,0 +1,22 @@
+.segmented.segmented-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(440px, 100%);
+  margin: 0 auto 24px;
+}
+
+.segmented.segmented-3 .segmented-thumb {
+  width: calc((100% - 8px) / 3);
+}
+
+.searchable-pdf {
+  margin-top: 32px;
+}
+
+.searchable-actions {
+  margin-top: 16px;
+}
+
+.searchable-result {
+  margin: 16px 0 0;
+  color: var(--ok);
+}

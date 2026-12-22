@@ -3,6 +3,7 @@ import { WordTab } from './WordTab'
 import { baseName, download } from '../download'
 import { DropZone, Spinner } from '../ui'
 import { assemblePdf, parsePageRanges, PASSWORD_ERROR, type PageRef, type Rotation } from './pages'
+import { SearchablePdfTab } from './SearchablePdfTab'
 
 interface SourceRecord {
   id: number
@@ -115,7 +116,7 @@ function TrashIcon() {
 }
 
 export function PdfTab() {
-  const [word, setWord] = useState(false)
+  const [mode, setMode] = useState<'pages' | 'word' | 'search'>('pages')
   const [pages, setPages] = useState<PageItem[]>([])
   const [errors, setErrors] = useState<string[]>([])
   const [progress, setProgress] = useState('')
@@ -451,26 +452,32 @@ export function PdfTab() {
   const selectedPages = pages.filter((p) => p.selected)
   const selectedCount = selectedPages.length
   const hasPages = pages.length > 0
+  const word = mode === 'word'
+  const search = mode === 'search'
 
   const header = (
     <>
-      <h2 className={!word && hasPages ? 'sr-only' : 'tab-title'}>
-        {word ? 'Chuyển Word sang PDF' : 'Tách, gộp, xoay trang PDF'}
+      <h2 className={(mode === 'pages' && hasPages) || search ? 'sr-only' : 'tab-title'}>
+        {word ? 'Chuyển Word sang PDF' : search ? 'Làm PDF scan tìm được chữ' : 'Tách, gộp, xoay trang PDF'}
       </h2>
-      <div className="segmented segmented-2" role="group" aria-label="Chế độ PDF"
-        style={{ '--seg-index': word ? 1 : 0 } as CSSProperties}>
+      <div className="segmented segmented-3" role="group" aria-label="Chế độ PDF"
+        style={{ '--seg-index': mode === 'pages' ? 0 : word ? 1 : 2 } as CSSProperties}>
         <span className="segmented-thumb" aria-hidden="true" />
-        <button type="button" className={!word ? 'active' : undefined} aria-pressed={!word} onClick={() => setWord(false)}>
+        <button type="button" className={mode === 'pages' ? 'active' : undefined} aria-pressed={mode === 'pages'} onClick={() => setMode('pages')}>
           Trang PDF
         </button>
-        <button type="button" className={word ? 'active' : undefined} aria-pressed={word} onClick={() => setWord(true)}>
+        <button type="button" className={word ? 'active' : undefined} aria-pressed={word} onClick={() => setMode('word')}>
           Word sang PDF
+        </button>
+        <button type="button" className={search ? 'active' : undefined} aria-pressed={search} onClick={() => setMode('search')}>
+          Tìm được chữ
         </button>
       </div>
     </>
   )
 
   if (word) return <>{header}<WordTab /></>
+  if (search) return <>{header}<SearchablePdfTab /></>
 
   return (
     <>

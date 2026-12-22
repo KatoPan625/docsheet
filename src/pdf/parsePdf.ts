@@ -472,6 +472,12 @@ export interface ParsePdfOptions extends ReadOptions {
   ocrPage?: OcrPageFn
 }
 
+export interface ReadPagesResult {
+  pages: PageLayout[]
+  ocr?: OcrSummary
+  pagesUnread?: number
+}
+
 function hasImageOps(fnArray: number[], OPS: Record<string, number>): boolean {
   const imageOps = [
     OPS.paintImageXObject,
@@ -491,7 +497,7 @@ async function readPages(
   pdfjs: PdfjsLibLike,
   fileName?: string,
   opts?: ParsePdfOptions,
-): Promise<{ pages: PageLayout[]; ocr?: OcrSummary }> {
+): Promise<ReadPagesResult> {
   const bytes = data instanceof Uint8Array ? new Uint8Array(data) : new Uint8Array(data)
   let task: PdfjsLoadingTaskLike | null = null
   let pdf: PdfjsDocumentLike | null = null
@@ -515,7 +521,7 @@ async function readPages(
     }
 
     const doc = pdf
-    type PageRead = { layout: PageLayout; ocr?: { confSum: number; confCount: number } }
+    type PageRead = { layout: PageLayout; ocr?: { confSum: number; confCount: number }; unread?: boolean }
     const readPage = async (pageNum: number): Promise<PageRead> => {
       const page = await doc.getPage(pageNum)
       try {
@@ -591,14 +597,20 @@ async function readPages(
           items.push({ str: raw.str, x, y, w, h, bold, para, trailingSpace, pageEndBreakAfter })
         }
 
-        if (nonWsChars < 10 && hasImageOps(opList.fnArray, pdfjs.OPS) && opts?.ocrPage) {
-          const ocrRes = await opts.ocrPage(page, {
-            pageNum,
-            totalPages: doc.numPages,
-            fileName: fileName ?? 'PDF',
-            onProgress: opts.onProgress,
-          })
-          return { layout: ocrRes.layout, ocr: { confSum: ocrRes.confSum, confCount: ocrRes.confCount } }
+        const isScanPage = nonWsChars < 10 && hasImageOps(opList.fnArray, pdfjs.OPS)
+        if (isScanPage) {
+          if (opts?.ocr !== false && opts?.ocrPage) {
+            const ocrRes = await opts.ocrPage(page, {
+              pageNum,
+              totalPages: doc.numPages,
+              fileName: fileName ?? 'PDF',
+              onProgress: opts.onProgress,
+            })
+            return { layout: ocrRes.layout, ocr: { confSum: ocrRes.confSum, confCount: ocrRes.confCount } }
+          }
+          if (opts?.ocr === false) {
+            return { layout: { width: viewport.width, height: viewport.height, items, hLines, vLines }, unread: true }
+          }
         }
         return { layout: { width: viewport.width, height: viewport.height, items, hLines, vLines } }
       } finally {
@@ -620,6 +632,7 @@ async function readPages(
     const pages: PageLayout[] = done.map((d) => d.layout)
     const ocrDone = done.filter((d) => d.ocr)
     const pagesOcred = ocrDone.length
+    const pagesUnread = done.filter((d) => d.unread).length
     const confSum = ocrDone.reduce((a, d) => a + d.ocr!.confSum, 0)
     const confCount = ocrDone.reduce((a, d) => a + d.ocr!.confCount, 0)
 
@@ -629,6 +642,7 @@ async function readPages(
       )
     }
 
+    if (opts?.ocr === false) return { pages, pagesUnread }
     if (!pagesOcred) return { pages }
     return { pages, ocr: { pagesOcred, avgConfidence: confCount ? Math.round(confSum / confCount) : 0 } }
   } finally {
@@ -682,19 +696,31 @@ export function parsePdfFile(
   return parsePages(readPdfPages(data, fileName, opts), fileName, opts)
 }
 
+export function readPdfPagesWithLib(
+  data: ArrayBuffer | Uint8Array,
+  pdfjs: PdfjsLibLike,
+  fileName?: string,
+  opts?: ParsePdfOptions,
+): Promise<ReadPagesResult> {
+  return readPages(data, pdfjs, fileName, opts)
+}
+
 export async function readPdfPages(
   data: ArrayBuffer | Uint8Array,
   fileName?: string,
   opts?: ReadOptions,
-) {
+): Promise<ReadPagesResult> {
   const [pdfjs, workerMod] = await Promise.all([
     import('pdfjs-dist'),
     import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
   ])
   pdfjs.GlobalWorkerOptions.workerSrc = workerMod.default
-  const ocrPage: OcrPageFn = async (page, ctx) => {
-    const mod = await import('./ocrPdf')
-    return mod.ocrPdfPage(page, ctx)
-  }
+  const ocrPage: OcrPageFn | undefined =
+    opts?.ocr === false
+      ? undefined
+      : async (page, ctx) => {
+          const mod = await import('./ocrPdf')
+          return mod.ocrPdfPage(page, ctx)
+        }
   return readPages(data, pdfjs as unknown as PdfjsLibLike, fileName, { ...opts, ocrPage })
 }

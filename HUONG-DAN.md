@@ -29,6 +29,8 @@ Trên trang web, file được xử lý ngay trong trình duyệt, không tải 
 | Ảnh | Nắn thẳng ảnh chụp giấy tờ | Tự chạy khi thêm ảnh; bấm **Chỉnh góc** nếu máy cắt sai | Giấy được cắt khỏi nền, nắn thẳng, khử bóng trước khi đọc |
 | PDF | Tách, gộp, xoay, xóa trang | Thả một hay nhiều PDF, sắp xếp trang, bấm **Tải PDF** hoặc **Tách trang đã chọn** | PDF mới, file gốc không đổi |
 | PDF | Chuyển Word sang PDF trên web | Chọn **Word sang PDF**, thả file `.docx`, bấm **Lưu thành PDF** | Hộp thoại in mở ra, chọn lưu dưới dạng PDF |
+| PDF | Làm PDF scan tìm được chữ | Chọn **Tìm được chữ**, thả file, bấm **Tạo PDF tìm được chữ** rồi **Tải PDF** | PDF nhìn y như cũ, bấm Ctrl+F và chép chữ được |
+| Tìm | Tìm hồ sơ trong nhiều file | Thả file hoặc bấm **Chọn thư mục**, gõ số thụ lý hoặc tên | Hồ sơ nằm ở file nào, mục nào, dòng nào; tải được Excel |
 | Công cụ trên máy | Chuyển Word sang PDF hàng loạt | Bấm đúp `tools\Word sang PDF.cmd`, chọn thư mục | PDF cùng tên, nằm cạnh file Word |
 
 ## Vài thao tác thường dùng
@@ -43,6 +45,16 @@ Trên trang web, file được xử lý ngay trong trình duyệt, không tải 
 Khi bạn sửa một lỗi đọc sai mà còn ô khác giống vậy, trang sẽ đề nghị sửa cùng lúc. Trang không tự sửa: ô nào giống hệt được chọn sẵn, ô còn lại bạn tự chọn. Chữ có số như số thụ lý, ngày tháng không bao giờ được đề nghị. Đánh dấu **Nhớ lỗi này cho lần sau** nếu muốn dùng lại; xem và xóa ở mục **Lỗi đã nhớ**.
 
 Nếu không bật lưu phiên, các sửa đổi chỉ nằm trên trang đang mở. Khi đóng tab mà chưa tải báo cáo, trình duyệt sẽ hỏi lại; vẫn đóng thì mất phần đã sửa.
+
+### Tìm một hồ sơ trong cả thư mục
+
+1. Mở tab **Tìm**, bấm **Chọn thư mục** hoặc kéo thư mục vào trang. Trang đọc file Word, PDF, Excel, kể cả trong thư mục con.
+2. Gõ số thụ lý, tên hoặc ngày. Gõ không dấu vẫn tìm được. Gõ nhiều từ thì kết quả phải có đủ các từ đó trong cùng một dòng.
+3. Bấm vào kết quả để xem cả dòng, hoặc **Tải Excel** để lấy toàn bộ kết quả.
+
+Số được tìm trọn vẹn: gõ `900` sẽ không ra `9001`. Muốn tìm đúng cả cụm thì đặt trong ngoặc kép, như `"Nguyễn Văn A"`.
+
+File scan chưa được đọc ngay vì chậm: bấm **Đọc bản scan (chậm)** khi cần. Kết quả tìm không được lưu lại, đóng trang là hết.
 
 ### Đọc ảnh chụp bằng điện thoại
 
@@ -104,5 +116,5 @@ Khi có bản mới, hãy đóng hết các tab DocSheet rồi mở lại.
 - Bảng trong ảnh và bản scan phải có đường kẻ khung mới chuyển sang Excel được.
 - File Word chuyển từ PDF giữ chữ, bảng và bố cục chính; hình ảnh, con dấu, chữ ký, màu và phông gốc không được giữ. Bản scan phải soát lại chữ.
 - Chữ viết tay, ảnh mờ, bản scan nhiều đốm đọc kém.
-- Chữ ký số, mục lục và biểu mẫu của PDF gốc có thể mất sau khi tách hoặc gộp.
+- Chữ ký số, mục lục và biểu mẫu của PDF gốc có thể mất sau khi tách hoặc gộp. Thêm lớp chữ cho PDF scan cũng làm chữ ký số không còn hợp lệ.
 - So sánh hai kỳ dựa vào số thụ lý, nên báo cáo phải có cột này.

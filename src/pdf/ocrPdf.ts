@@ -30,6 +30,7 @@ export interface OcrPageResult {
   layout: PageLayout
   confSum: number
   confCount: number
+  skew?: number
 }
 
 export interface OcrRenderablePage {
@@ -273,6 +274,7 @@ export async function ocrPdfPage(page: OcrRenderablePage, ctxInfo: OcrPageContex
   const dsScale = ds.width / Math.max(1, baseVp.width)
   let { hLines, vLines } = detectGridLines(dsBin, ds.width, ds.height, dsScale)
   const skew = estimateSkewAngle(dsBin, ds.width, ds.height)
+  let appliedSkew = 0
   if (Math.abs(skew) >= 0.25) {
     // the skew estimate can be wrong on dense pages: keep the rotation only if it yields longer table borders
     const rGray = rotateGray(gray, width, height, skew)
@@ -284,6 +286,7 @@ export async function ocrPdfPage(page: OcrRenderablePage, ctxInfo: OcrPageContex
       ds = rDs
       dsBin = rBin
       ;({ hLines, vLines } = rLines)
+      appliedSkew = skew
     }
   }
   // Ignore isolated 1x1 boxes (e.g. cover-letter barcodes/stamps) that are not multi-row/multi-column tables
@@ -506,5 +509,6 @@ export async function ocrPdfPage(page: OcrRenderablePage, ctxInfo: OcrPageContex
     },
     confSum,
     confCount,
+    ...(appliedSkew ? { skew: appliedSkew } : {}),
   }
 }

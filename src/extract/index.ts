@@ -16,6 +16,7 @@ export interface ReadProgress {
 
 export interface ReadOptions {
   onProgress?: (p: ReadProgress) => void
+  ocr?: boolean
 }
 
 export interface DocResult {

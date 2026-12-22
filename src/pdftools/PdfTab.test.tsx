@@ -149,6 +149,8 @@ describe('PdfTab', () => {
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="Đưa trang 1 sang phải"]')!.click())
     act(() => getButton(container, 'Word sang PDF').click())
     expect(container.querySelector('input')?.accept).toBe('.docx')
+    act(() => getButton(container, 'Tìm được chữ').click())
+    expect(container.textContent).toContain('Làm PDF scan tìm được chữ')
     act(() => getButton(container, 'Trang PDF').click())
     expect(container.querySelectorAll('.pdf-page')).toHaveLength(2)
     expect(container.querySelector('.pdf-page.selected')?.textContent).toContain('Trang 2')

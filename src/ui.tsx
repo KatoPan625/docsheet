@@ -22,6 +22,7 @@ export function DropZone({
   accept,
   multiple,
   onFiles,
+  onDropTransfer,
   label,
   hint,
   cta = 'Chọn file',
@@ -32,6 +33,7 @@ export function DropZone({
   accept: string
   multiple?: boolean
   onFiles: (f: File[]) => void
+  onDropTransfer?: (dt: DataTransfer) => void
   label: string
   hint?: string
   cta?: string
@@ -55,7 +57,9 @@ export function DropZone({
       onDrop={(e) => {
         e.preventDefault()
         setOver(false)
-        if (!disabled) onFiles(Array.from(e.dataTransfer.files))
+        if (disabled) return
+        if (onDropTransfer) onDropTransfer(e.dataTransfer)
+        else onFiles(Array.from(e.dataTransfer.files))
       }}
     >
       <input

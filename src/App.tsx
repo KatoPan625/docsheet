@@ -23,16 +23,18 @@ import { useTemplate } from './report/useTemplate'
 import { PeriodCompare } from './PeriodCompare'
 import { ImageTab } from './image/ImageTab'
 import { PdfTab } from './pdftools/PdfTab'
+import { SearchTab } from './search/SearchTab'
 
 const readAny = async (f: File, opts?: ReadOptions) => (await readDocument(f, undefined, opts)).sections
 
-type TabId = 'convert' | 'compare' | 'images' | 'pdftools'
+type TabId = 'convert' | 'compare' | 'images' | 'pdftools' | 'search'
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'convert', label: 'Bảng' },
   { id: 'compare', label: 'So sánh' },
   { id: 'images', label: 'Ảnh' },
   { id: 'pdftools', label: 'PDF' },
+  { id: 'search', label: 'Tìm' },
 ]
 
 /* ---------------- Tab 1: Bảng ---------------- */
@@ -724,6 +726,9 @@ export default function App() {
         </div>
         <div hidden={tab !== 'pdftools'}>
           <PdfTab />
+        </div>
+        <div hidden={tab !== 'search'}>
+          <SearchTab />
         </div>
         <footer>
           <a href="/privacy.html">Chính sách bảo mật</a>
