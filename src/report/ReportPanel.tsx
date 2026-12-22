@@ -73,6 +73,7 @@ interface UndoState {
   count: number
   previousFiles: Converted[]
   filesSignature: string
+  wasDirty: boolean
 }
 
 function columnLabelOf(sheet: Sheet, col: number): string {
@@ -161,6 +162,7 @@ export function ReportPanel({
   extraActions,
   onClear,
   onFilesChange,
+  onUnsavedChange,
   sessionSaved = false,
 }: {
   files: Converted[]
@@ -168,12 +170,17 @@ export function ReportPanel({
   extraActions?: ReactNode
   onClear: () => void
   onFilesChange?: (next: Converted[]) => void
+  onUnsavedChange?: (dirty: boolean) => void
   sessionSaved?: boolean
 }) {
   const [view, setView] = useState<View>(() => ({ ...ALL, asOf: todayIso() }))
   const [activeCell, setActiveCell] = useState<CellRef | null>(null)
   const [editSeq, setEditSeq] = useState(0)
   const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false)
+  const setUnsavedEdits = (dirty: boolean) => {
+    setHasUnsavedEdits(dirty)
+    onUnsavedChange?.(dirty)
+  }
   const [docxBusy, setDocxBusy] = useState(false)
   const [docxErr, setDocxErr] = useState('')
   const [rememberedRules, setRememberedRules] = useState<CorrectionRule[]>(() => loadRememberedRules())
@@ -358,10 +365,11 @@ export function ReportPanel({
     }
     if (selected.length && onFilesChange) {
       const previousFiles = files
+      const wasDirty = hasUnsavedEdits
       const nextFiles = applyRule(files, selected)
       onFilesChange(nextFiles)
-      setHasUnsavedEdits(true)
-      setUndoState({ count: selected.length, previousFiles, filesSignature })
+      setUnsavedEdits(true)
+      setUndoState({ count: selected.length, previousFiles, filesSignature, wasDirty })
     }
     dismissSuggestion(reviewTarget.key)
     setReviewTarget(null)
@@ -371,6 +379,7 @@ export function ReportPanel({
   const handleUndo = () => {
     if (!activeUndo || !onFilesChange) return
     onFilesChange(activeUndo.previousFiles)
+    setUnsavedEdits(hasUnsavedEdits ? activeUndo.wasDirty : true)
     setUndoState(null)
   }
 
@@ -385,7 +394,7 @@ export function ReportPanel({
       ]?.[activeMeta.col] ?? ''
     const nextFiles = editCell(files, activeMeta.origin, activeMeta.col, value)
     onFilesChange(nextFiles)
-    setHasUnsavedEdits(true)
+    setUnsavedEdits(true)
     setUndoState(null)
 
     const rule = correctionOf(beforeValue, value)
@@ -445,7 +454,7 @@ export function ReportPanel({
     if (hasUnsavedEdits && !window.confirm('Bạn có thay đổi chưa xuất báo cáo. Vẫn muốn xóa tất cả?')) {
       return
     }
-    setHasUnsavedEdits(false)
+    setUnsavedEdits(false)
     setActiveCell(null)
     setReviewTarget(null)
     setUndoState(null)
@@ -463,7 +472,7 @@ export function ReportPanel({
       const blob = await reportToDocx(exportTitle, report.sheets)
       if (mountedRef.current) {
         download(blob, `${exportTitle}.docx`)
-        setHasUnsavedEdits(false)
+        setUnsavedEdits(false)
       }
     } catch (e) {
       if (mountedRef.current) setDocxErr((e as Error).message)
@@ -520,7 +529,7 @@ export function ReportPanel({
                 )}
               </span>
             }
-            onExported={() => setHasUnsavedEdits(false)}
+            onExported={() => setUnsavedEdits(false)}
           />
           {extraActions}
           <button type="button" className="link danger" onClick={handleClear}>

@@ -1,6 +1,7 @@
 import type { CellOcr, ReportInfo, Section, Table, TableConfs } from '../docx/parseDocx'
 import { sectionsToSheets } from '../excel/xlsx'
 import type { OcrSummary } from '../extract'
+import { isQuad } from '../image/photo'
 import type { CropSource } from './cellCrop'
 import type { Converted } from './ReportPanel'
 
@@ -152,7 +153,11 @@ function validateSource(raw: unknown): CropSource | undefined {
   if (raw.kind === 'pdf' && isFileLike(raw.file)) return { kind: 'pdf', file: raw.file }
   if (raw.kind === 'file' && isFileLike(raw.file)) return { kind: 'file', file: raw.file }
   if (raw.kind === 'images' && Array.isArray(raw.files) && raw.files.every(isFileLike)) {
-    return { kind: 'images', files: raw.files }
+    // Sessions saved before page detection used the original image coordinates.
+    const corners = raw.corners === undefined ? raw.files.map(() => null) : raw.corners
+    if (!Array.isArray(corners) || corners.length !== raw.files.length
+      || !corners.every(q => q === null || q === undefined || isQuad(q))) return undefined
+    return { kind: 'images', files: raw.files, corners }
   }
   return undefined
 }

@@ -1,4 +1,5 @@
-import { decodeImage } from './decodeImage'
+import { decodePage } from './decodePage'
+import type { Quad } from './photo'
 
 export interface PdfImage {
   jpeg: Uint8Array
@@ -74,11 +75,11 @@ export function buildPdf(images: PdfImage[]): Uint8Array<ArrayBuffer> {
   return pdf
 }
 
-async function toJpeg(file: File): Promise<PdfImage> {
+async function toJpeg(file: File, corners?: Quad | null): Promise<PdfImage> {
   const canvas = document.createElement('canvas')
   let bitmap: ImageBitmap | undefined
   try {
-    bitmap = await decodeImage(file)
+    bitmap = await decodePage(file, corners)
     const scale = Math.min(1, 3508 / Math.max(bitmap.width, bitmap.height))
     const width = Math.max(1, Math.round(bitmap.width * scale))
     const height = Math.max(1, Math.round(bitmap.height * scale))
@@ -101,10 +102,11 @@ async function toJpeg(file: File): Promise<PdfImage> {
 export async function imagesToPdf(
   files: File[],
   onProgress?: (done: number, total: number) => void,
+  corners?: readonly (Quad | null | undefined)[],
 ): Promise<Blob> {
   const images: PdfImage[] = []
   for (const file of files) {
-    images.push(await toJpeg(file))
+    images.push(await toJpeg(file, corners?.[images.length]))
     onProgress?.(images.length, files.length)
   }
   return new Blob([buildPdf(images)], { type: 'application/pdf' })

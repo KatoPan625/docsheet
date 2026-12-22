@@ -1009,14 +1009,22 @@ tr.mark-warn td {
 .img-thumb {
   width: 56px;
   height: 56px;
-  object-fit: cover;
+  object-fit: contain;
+  border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--fill);
   flex-shrink: 0;
 }
 
-.img-name {
+.img-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   flex: 1;
+  min-width: 0;
+}
+
+.img-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1024,11 +1032,201 @@ tr.mark-warn td {
   font-size: 14px;
 }
 
+.img-status {
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .img-controls {
   display: flex;
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
+}
+
+/* Corner editor dialog */
+.corner-dialog {
+  width: min(720px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface-elevated);
+  color: var(--text);
+  box-shadow: var(--shadow-pop);
+}
+
+.corner-dialog::backdrop {
+  background: var(--backdrop);
+  backdrop-filter: blur(6px);
+}
+
+.corner-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.corner-stage-wrap {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 22px;
+  border-radius: 12px;
+  background: var(--fill);
+  overflow: hidden;
+}
+
+.corner-stage {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  line-height: 0;
+  touch-action: none;
+  user-select: none;
+}
+
+.corner-img {
+  display: block;
+  max-width: 100%;
+  max-height: min(56vh, 460px);
+  width: auto;
+  height: auto;
+  pointer-events: none;
+  user-select: none;
+}
+
+.corner-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.corner-shade {
+  fill: var(--backdrop);
+}
+
+.corner-poly {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.corner-handle {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: transparent;
+  touch-action: none;
+  cursor: grab;
+}
+
+.corner-handle:hover:not(:disabled) {
+  background: transparent;
+}
+
+.corner-handle.dragging {
+  cursor: grabbing;
+}
+
+.corner-dot {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--paper);
+  border: 2.5px solid var(--accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transition: transform 120ms ease;
+}
+
+.corner-handle:hover:not(:disabled) .corner-dot,
+.corner-handle.dragging .corner-dot {
+  transform: scale(1.15);
+}
+
+.corner-loupe {
+  position: absolute;
+  top: 10px;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid var(--accent);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-pop);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.corner-loupe-left {
+  left: 10px;
+}
+
+.corner-loupe-right {
+  right: 10px;
+}
+
+.corner-loupe canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.corner-loupe-cross {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.corner-loupe-cross::before,
+.corner-loupe-cross::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  background: var(--accent);
+  transform: translate(-50%, -50%);
+}
+
+.corner-loupe-cross::before {
+  width: 18px;
+  height: 1.5px;
+}
+
+.corner-loupe-cross::after {
+  width: 1.5px;
+  height: 18px;
+}
+
+.corner-note {
+  margin: 0;
+}
+
+.corner-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.corner-dialog-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-left: auto;
 }
 
 .md-out {
@@ -1191,12 +1389,38 @@ footer a:hover {
     flex-wrap: wrap;
   }
 
-  .img-name {
+  .img-info {
     flex-basis: calc(100% - 68px);
   }
 
   .img-controls {
     width: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
+  .corner-dialog {
+    width: 100%;
+    max-width: 100%;
+    max-height: 92vh;
+    margin: auto 0 0;
+    padding: 20px 16px;
+    border-radius: 16px 16px 0 0;
+    border-bottom: none;
+    border-inline: none;
+  }
+
+  .corner-img {
+    max-height: min(48vh, 360px);
+  }
+
+  .corner-dialog-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .corner-dialog-btns {
+    margin-left: 0;
     justify-content: flex-end;
   }
 

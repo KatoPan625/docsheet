@@ -1,10 +1,11 @@
 import type { CellOcr } from '../docx/parseDocx'
-import { decodeImage } from '../image/decodeImage'
+import { decodePage } from '../image/decodePage'
+import type { Quad } from '../image/photo'
 import { pageBox } from '../image/imagesToMarkdown'
 
 export type CropSource =
   | { kind: 'pdf'; file: File }
-  | { kind: 'images'; files: File[] }
+  | { kind: 'images'; files: File[]; corners?: (Quad | null | undefined)[] }
   | { kind: 'file'; file: File }
 
 export const PAD_PT = 8 // slightly skewed OCR scans can shift cell bounds by a few pt
@@ -143,7 +144,7 @@ async function cropFromPdf(
 }
 
 async function cropFromImages(
-  files: File[],
+  { files, corners }: Extract<CropSource, { kind: 'images' }>,
   boxes: CellOcr['src'],
   signal?: AbortSignal,
 ): Promise<string[]> {
@@ -152,10 +153,11 @@ async function cropFromImages(
     if (signal?.aborted) return []
     const file = files[box.page]
     if (!file) continue
-    const bitmap = await decodeImage(file)
-    const cropCanvas = document.createElement('canvas')
+    const bitmap = await decodePage(file, corners?.[box.page])
+    let cropCanvas: HTMLCanvasElement | undefined
     try {
       if (signal?.aborted) return []
+      cropCanvas = document.createElement('canvas')
       const pb = pageBox(bitmap.width, bitmap.height)
       const rect = clampRect(box, pb.width, pb.height)
       const natScale = bitmap.width / Math.max(1, pb.imageWidth)
@@ -176,9 +178,8 @@ async function cropFromImages(
       )
       out.push(cropCanvas.toDataURL('image/png'))
     } finally {
-      cropCanvas.width = 0
-      cropCanvas.height = 0
       bitmap.close()
+      if (cropCanvas) cropCanvas.width = cropCanvas.height = 0
     }
   }
   return signal?.aborted ? [] : out
@@ -191,6 +192,6 @@ export async function cropCellBoxes(
 ): Promise<string[]> {
   if (!boxes.length || signal?.aborted) return []
   if (source.kind === 'pdf') return cropFromPdf(source.file, boxes, signal)
-  if (source.kind === 'images') return cropFromImages(source.files, boxes, signal)
+  if (source.kind === 'images') return cropFromImages(source, boxes, signal)
   return []
 }

@@ -4,7 +4,10 @@ import { sectionsToSheets } from '../excel/xlsx'
 import { acceptOf, type ReadProgress } from '../extract'
 import { ReportPanel, type Converted } from '../report/ReportPanel'
 import { DropZone, Spinner } from '../ui'
-import { decodeImage, IMAGE_EXTS } from './decodeImage'
+import { CornerEditor } from './CornerEditor'
+import { decodePage, detectCorners } from './decodePage'
+import type { Quad } from './photo'
+import { IMAGE_EXTS } from './decodeImage'
 import { moveItem, outputFileName, splitSupportedImages, unsupportedFilesMessage } from './imageList'
 import { imagesToMarkdown } from './imagesToMarkdown'
 import { imagesToPdf } from './imagesToPdf'
@@ -14,6 +17,50 @@ interface ImageEntry {
   id: number
   file: File
   url: string
+  thumbUrl?: string
+  corners: Quad | null | undefined
+}
+
+const THUMB_MAX_EDGE = 160
+
+function revokeEntryUrls(entry: ImageEntry) {
+  URL.revokeObjectURL(entry.url)
+  if (entry.thumbUrl) URL.revokeObjectURL(entry.thumbUrl)
+}
+
+function sameCorners(a: Quad | null | undefined, b: Quad | null | undefined): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  if (!a.every((pt, i) => Math.abs(pt.x - b[i].x) < 1e-6 && Math.abs(pt.y - b[i].y) < 1e-6)) return false
+  const ca = a.curves
+  const cb = b.curves
+  for (let i = 0; i < 4; i++) {
+    if (Math.abs((ca?.[i] ?? 0) - (cb?.[i] ?? 0)) >= 1e-6) return false
+  }
+  return true
+}
+
+async function makeThumbUrl(file: File, quad: Quad): Promise<string | null> {
+  const canvas = document.createElement('canvas')
+  let bitmap: ImageBitmap | undefined
+  try {
+    bitmap = await decodePage(file, quad)
+    const scale = Math.min(1, THUMB_MAX_EDGE / Math.max(bitmap.width, bitmap.height, 1))
+    const width = Math.max(1, Math.round(bitmap.width * scale))
+    const height = Math.max(1, Math.round(bitmap.height * scale))
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    if (!ctx || typeof canvas.toBlob !== 'function') return null
+    ctx.drawImage(bitmap, 0, 0, width, height)
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82))
+    return blob ? URL.createObjectURL(blob) : null
+  } catch {
+    return null
+  } finally {
+    bitmap?.close()
+    canvas.width = canvas.height = 0
+  }
 }
 
 interface MarkdownResult {
@@ -44,15 +91,24 @@ export function ImageTab() {
   const [error, setError] = useState('')
   const [mdResult, setMdResult] = useState<MarkdownResult | null>(null)
   const [tableFile, setTableFile] = useState<Converted | null>(null)
+  const [tableDirty, setTableDirty] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [editorSeq, setEditorSeq] = useState(0)
 
   const itemsRef = useRef<ImageEntry[]>(items)
+  const mountedRef = useRef(true)
   const nextIdRef = useRef(1)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const detectQueueRef = useRef<{ id: number; file: File }[]>([])
+  const detectRunningRef = useRef(false)
+  const thumbGenRef = useRef<Map<number, number>>(new Map())
+  const editorReturnFocusRef = useRef<HTMLElement | null>(null)
 
   const isBusy = busy !== null
   const hasItems = items.length > 0
   const hasPrimaryElsewhere = Boolean(tableFile || mdResult)
+  const editingItem = editingId !== null ? items.find((x) => x.id === editingId) ?? null : null
 
   const updateItems = (next: ImageEntry[]) => {
     itemsRef.current = next
@@ -62,6 +118,7 @@ export function ImageTab() {
   const clearResult = () => {
     setMdResult(null)
     setTableFile(null)
+    setTableDirty(false)
     setCopied(false)
     if (copyTimerRef.current) {
       clearTimeout(copyTimerRef.current)
@@ -69,30 +126,98 @@ export function ImageTab() {
     }
   }
 
-  useEffect(
-    () => () => {
-      for (const it of itemsRef.current) URL.revokeObjectURL(it.url)
+  const confirmDiscardReport = () => {
+    if (!tableFile || !tableDirty) return true
+    return window.confirm('Bạn có thay đổi chưa xuất báo cáo. Vẫn muốn xóa kết quả cũ?')
+  }
+
+  const restoreEditorFocus = () => {
+    const el = editorReturnFocusRef.current
+    editorReturnFocusRef.current = null
+    if (el && el.isConnected) requestAnimationFrame(() => el.focus())
+  }
+
+  const closeEditor = () => {
+    setEditingId(null)
+    restoreEditorFocus()
+  }
+
+  const invalidateThumb = (id: number) => {
+    thumbGenRef.current.set(id, (thumbGenRef.current.get(id) ?? 0) + 1)
+  }
+
+  const refreshThumb = async (id: number, file: File, quad: Quad) => {
+    const gen = (thumbGenRef.current.get(id) ?? 0) + 1
+    thumbGenRef.current.set(id, gen)
+    const nextUrl = await makeThumbUrl(file, quad)
+    const current = itemsRef.current.find((it) => it.id === id)
+    if (!mountedRef.current || thumbGenRef.current.get(id) !== gen || !current || !current.corners) {
+      if (nextUrl) URL.revokeObjectURL(nextUrl)
+      return
+    }
+    if (!nextUrl) return
+    if (current.thumbUrl) URL.revokeObjectURL(current.thumbUrl)
+    updateItems(itemsRef.current.map((it) => (it.id === id ? { ...it, thumbUrl: nextUrl } : it)))
+  }
+
+  const drainDetectQueue = async () => {
+    if (detectRunningRef.current) return
+    detectRunningRef.current = true
+    try {
+      while (detectQueueRef.current.length > 0 && mountedRef.current) {
+        const task = detectQueueRef.current.shift()!
+        const before = itemsRef.current.find((it) => it.id === task.id)
+        if (!before || before.corners !== undefined) continue
+        let found: Quad | null = null
+        try {
+          found = await detectCorners(task.file)
+        } catch {
+          found = null
+        }
+        if (!mountedRef.current) return
+        const after = itemsRef.current.find((it) => it.id === task.id)
+        if (!after || after.corners !== undefined) continue
+        updateItems(itemsRef.current.map((it) => (it.id === task.id ? { ...it, corners: found } : it)))
+        if (found) await refreshThumb(task.id, task.file, found)
+      }
+    } finally {
+      detectRunningRef.current = false
+    }
+  }
+
+  useEffect(() => {
+    mountedRef.current = true
+    const thumbGens = thumbGenRef.current
+    return () => {
+      mountedRef.current = false
+      detectQueueRef.current = []
+      thumbGens.clear()
+      for (const it of itemsRef.current) revokeEntryUrls(it)
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
-    },
-    [],
-  )
+    }
+  }, [])
 
   const addFiles = (dropped: File[]) => {
     const { accepted, rejected } = splitSupportedImages(dropped)
     setError(unsupportedFilesMessage(rejected))
     if (!accepted.length) return
-    const entries = accepted.map((file) => ({
+    if (!confirmDiscardReport()) return
+    const entries: ImageEntry[] = accepted.map((file) => ({
       id: nextIdRef.current++,
       file,
       url: URL.createObjectURL(file),
+      corners: undefined,
     }))
-    updateItems([...items, ...entries])
+    updateItems([...itemsRef.current, ...entries])
     clearResult()
+    for (const entry of entries) detectQueueRef.current.push({ id: entry.id, file: entry.file })
+    void drainDetectQueue()
   }
 
   const move = (index: number, delta: -1 | 1) => {
     const next = moveItem(items, index, delta)
     if (next === items) return
+    if (!confirmDiscardReport()) return
     updateItems(next)
     clearResult()
   }
@@ -100,28 +225,75 @@ export function ImageTab() {
   const removeAt = (index: number) => {
     const target = items[index]
     if (!target) return
-    URL.revokeObjectURL(target.url)
+    if (!confirmDiscardReport()) return
+    invalidateThumb(target.id)
+    revokeEntryUrls(target)
     updateItems(items.filter((_, i) => i !== index))
+    if (editingId === target.id) setEditingId(null)
     clearResult()
   }
 
   const clearAll = () => {
-    for (const it of items) URL.revokeObjectURL(it.url)
+    if (!confirmDiscardReport()) return
+    for (const it of items) {
+      invalidateThumb(it.id)
+      revokeEntryUrls(it)
+    }
+    detectQueueRef.current = []
     updateItems([])
+    setEditingId(null)
     setError('')
     clearResult()
+  }
+
+  const openCornerEditor = (id: number, trigger: HTMLElement) => {
+    if (isBusy) return
+    editorReturnFocusRef.current = trigger
+    setEditingId(id)
+    setEditorSeq((n) => n + 1)
+  }
+
+  const handleSaveCorners = (nextCorners: Quad | null): boolean => {
+    const target = itemsRef.current.find((it) => it.id === editingId)
+    if (!target) {
+      closeEditor()
+      return true
+    }
+    if (sameCorners(target.corners, nextCorners)) {
+      closeEditor()
+      return true
+    }
+    if (!confirmDiscardReport()) return false
+    clearResult()
+    if (nextCorners === null) {
+      invalidateThumb(target.id)
+      if (target.thumbUrl) URL.revokeObjectURL(target.thumbUrl)
+      updateItems(
+        itemsRef.current.map((it) => (it.id === target.id ? { ...it, corners: null, thumbUrl: undefined } : it)),
+      )
+    } else {
+      updateItems(itemsRef.current.map((it) => (it.id === target.id ? { ...it, corners: nextCorners } : it)))
+      void refreshThumb(target.id, target.file, nextCorners)
+    }
+    closeEditor()
+    return true
   }
 
   const runPdf = async () => {
     if (!items.length || isBusy) return
     const files = items.map((x) => x.file)
+    const corners = items.map((x) => x.corners)
     setBusy('pdf')
     setError('')
     setProgress(`Đang tạo PDF · Ảnh 1/${files.length}…`)
     try {
-      const blob = await imagesToPdf(files, (done, total) => {
-        setProgress(`Đang tạo PDF · Ảnh ${Math.min(done + 1, total)}/${total}…`)
-      })
+      const blob = await imagesToPdf(
+        files,
+        (done, total) => {
+          setProgress(`Đang tạo PDF · Ảnh ${Math.min(done + 1, total)}/${total}…`)
+        },
+        corners,
+      )
       download(blob, outputFileName(files.map((f) => f.name), '.pdf'))
     } catch (e) {
       setError((e as Error).message)
@@ -133,15 +305,23 @@ export function ImageTab() {
 
   const runExcel = async () => {
     if (!items.length || isBusy) return
-    const snapshot = items.map((x) => x.file)
-    const sources = snapshot.map((file) => ({
-      name: file.name,
-      decode: () => decodeImage(file),
+    const snapshot = items.map((x) => ({ file: x.file, corners: x.corners }))
+    const usedCorners: (Quad | null)[] = snapshot.map((x) => x.corners ?? null)
+    const sources = snapshot.map((entry, i) => ({
+      name: entry.file.name,
+      decode: () =>
+        decodePage(entry.file, entry.corners, {
+          ocr: true,
+          onCorners: (q) => {
+            usedCorners[i] = q
+          },
+        }),
     }))
-    const name = baseName(outputFileName(snapshot.map((f) => f.name), '.md'))
+    const name = baseName(outputFileName(snapshot.map((f) => f.file.name), '.md'))
     setBusy('xlsx')
     setError('')
     setTableFile(null)
+    setTableDirty(false)
     setProgress(`Đang đọc bảng · Ảnh 1/${sources.length}…`)
     try {
       const res = await imagesToSections(sources, (p: ReadProgress) => {
@@ -162,7 +342,7 @@ export function ImageTab() {
         info: res.info,
         sheets: sectionsToSheets(res.sections),
         ocr: res.ocr,
-        source: { kind: 'images', files: snapshot },
+        source: { kind: 'images', files: snapshot.map((x) => x.file), corners: usedCorners },
       })
     } catch (e) {
       setError((e as Error).message)
@@ -176,7 +356,7 @@ export function ImageTab() {
     if (!items.length || isBusy) return
     const sources = items.map((x) => ({
       name: x.file.name,
-      decode: () => decodeImage(x.file),
+      decode: () => decodePage(x.file, x.corners, { ocr: true }),
     }))
     setBusy('md')
     setError('')
@@ -272,11 +452,25 @@ export function ImageTab() {
           <ol className="img-list">
             {items.map((it, i) => (
               <li key={it.id} className="img-item">
-                <img className="img-thumb" src={it.url} alt="" />
-                <span className="img-name" title={it.file.name}>
-                  {i + 1}. {it.file.name}
-                </span>
+                <img className="img-thumb" src={it.thumbUrl ?? it.url} alt="" />
+                <div className="img-info">
+                  <span className="img-name" title={it.file.name}>
+                    {i + 1}. {it.file.name}
+                  </span>
+                  <span className="img-status">
+                    {it.corners === undefined ? 'Đang tìm góc…' : it.corners ? 'Đã nắn thẳng' : 'Giữ nguyên ảnh'}
+                  </span>
+                </div>
                 <div className="img-controls">
+                  <button
+                    type="button"
+                    className="link"
+                    disabled={isBusy}
+                    aria-label={`Chỉnh góc ${it.file.name}`}
+                    onClick={(e) => openCornerEditor(it.id, e.currentTarget)}
+                  >
+                    Chỉnh góc
+                  </button>
                   <button
                     type="button"
                     className="icon-btn"
@@ -331,10 +525,14 @@ export function ImageTab() {
         <ReportPanel
           files={[tableFile]}
           title={tableFile.name}
-          onClear={() => setTableFile(null)}
-          onFilesChange={(next) =>
+          onClear={() => {
+            setTableFile(null)
+            setTableDirty(false)
+          }}
+          onFilesChange={(next) => {
             setTableFile(next[0] ? { ...next[0], sheets: sectionsToSheets(next[0].sections) } : null)
-          }
+          }}
+          onUnsavedChange={setTableDirty}
         />
       )}
 
@@ -368,6 +566,15 @@ export function ImageTab() {
           />
         </section>
       )}
+
+      <CornerEditor
+        file={editingItem?.file ?? null}
+        imageUrl={editingItem?.url ?? null}
+        initialCorners={editingItem?.corners}
+        sessionKey={editingItem ? `${editorSeq}:${editingItem.id}` : ''}
+        onSave={handleSaveCorners}
+        onClose={closeEditor}
+      />
     </>
   )
 }

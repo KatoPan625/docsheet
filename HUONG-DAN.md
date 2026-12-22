@@ -26,6 +26,7 @@ Trên trang web, file được xử lý ngay trong trình duyệt, không tải 
 | Ảnh | Gộp ảnh thành PDF | Thả ảnh, sắp thứ tự bằng nút mũi tên, bấm **Tải PDF** | Một PDF khổ A4, mỗi ảnh một trang |
 | Ảnh | Đọc chữ trong ảnh | Thả ảnh, bấm **Đọc chữ**, sửa nếu cần, bấm **Tải Markdown** hoặc **Chép** | Một file `.md` theo thứ tự ảnh |
 | Ảnh | Lấy bảng trong ảnh | Thả ảnh các trang theo thứ tự, bấm **Lấy bảng ra Excel** | Báo cáo như tab Bảng; bảng tràn trang được nối lại |
+| Ảnh | Nắn thẳng ảnh chụp giấy tờ | Tự chạy khi thêm ảnh; bấm **Chỉnh góc** nếu máy cắt sai | Giấy được cắt khỏi nền, nắn thẳng, khử bóng trước khi đọc |
 | PDF | Tách, gộp, xoay, xóa trang | Thả một hay nhiều PDF, sắp xếp trang, bấm **Tải PDF** hoặc **Tách trang đã chọn** | PDF mới, file gốc không đổi |
 | PDF | Chuyển Word sang PDF trên web | Chọn **Word sang PDF**, thả file `.docx`, bấm **Lưu thành PDF** | Hộp thoại in mở ra, chọn lưu dưới dạng PDF |
 | Công cụ trên máy | Chuyển Word sang PDF hàng loạt | Bấm đúp `tools\Word sang PDF.cmd`, chọn thư mục | PDF cùng tên, nằm cạnh file Word |
@@ -42,6 +43,14 @@ Trên trang web, file được xử lý ngay trong trình duyệt, không tải 
 Khi bạn sửa một lỗi đọc sai mà còn ô khác giống vậy, trang sẽ đề nghị sửa cùng lúc. Trang không tự sửa: ô nào giống hệt được chọn sẵn, ô còn lại bạn tự chọn. Chữ có số như số thụ lý, ngày tháng không bao giờ được đề nghị. Đánh dấu **Nhớ lỗi này cho lần sau** nếu muốn dùng lại; xem và xóa ở mục **Lỗi đã nhớ**.
 
 Nếu không bật lưu phiên, các sửa đổi chỉ nằm trên trang đang mở. Khi đóng tab mà chưa tải báo cáo, trình duyệt sẽ hỏi lại; vẫn đóng thì mất phần đã sửa.
+
+### Đọc ảnh chụp bằng điện thoại
+
+1. Ở tab **Ảnh**, thêm ảnh. Dòng dưới tên ảnh cho biết **Đã nắn thẳng** hay **Giữ nguyên ảnh**, và ảnh nhỏ bên trái là kết quả sau khi cắt.
+2. Nếu cắt sai hoặc máy không tìm thấy tờ giấy, bấm **Chỉnh góc**, kéo bốn điểm vào bốn góc giấy rồi bấm **Xong**. Bấm **Dùng cả ảnh** nếu không muốn cắt.
+3. Bấm **Đọc chữ**, **Lấy bảng ra Excel** hoặc **Tải PDF**. Cả ba đều dùng ảnh đã nắn.
+
+Nên chụp cho thấy đủ bốn mép giấy trên nền khác màu giấy, giữ chắc tay và đủ sáng. Ảnh nhòe thì nên chụp lại, vì nắn thẳng không làm rõ được chữ nhòe.
 
 ### Làm dở, hôm sau làm tiếp
 

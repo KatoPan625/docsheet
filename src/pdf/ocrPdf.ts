@@ -145,7 +145,8 @@ async function runRecognize(
     if (Object.keys(updates).length) {
       await entry.worker.setParameters(updates)
     }
-    const res = await entry.worker.recognize(canvas, {}, { blocks: true })
+    // canvas.toBlob inside tesseract.js waits for browser idle time, so every table cell stalls when the window is covered or busy
+    const res = await entry.worker.recognize(canvas.toDataURL('image/png'), {}, { blocks: true })
     return res.data.blocks as unknown as OcrBlockLike[] | null
   } finally {
     activeJobs--
