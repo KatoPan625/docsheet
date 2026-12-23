@@ -29,12 +29,28 @@ const readAny = async (f: File, opts?: ReadOptions) => (await readDocument(f, un
 
 type TabId = 'convert' | 'compare' | 'images' | 'pdftools' | 'search'
 
-const TABS: { id: TabId; label: string }[] = [
-  { id: 'convert', label: 'Bảng' },
-  { id: 'compare', label: 'So sánh' },
-  { id: 'images', label: 'Ảnh' },
-  { id: 'pdftools', label: 'PDF' },
-  { id: 'search', label: 'Tìm' },
+// Named after the user's task, not the file type. icon = path data on a 24 px grid.
+const TABS: { id: TabId; label: string; detail: string; icon: string }[] = [
+  {
+    id: 'convert', label: 'Chuyển sang Excel', detail: 'Từ Word, PDF, bản scan. Gộp được nhiều file',
+    icon: 'M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14',
+  },
+  {
+    id: 'compare', label: 'So sánh', detail: 'Hai danh sách hoặc hai kỳ báo cáo',
+    icon: 'M4 5h6v14H4zM14 5h6v14h-6M6 9h2M6 12h2M16 9h2M16 12h2',
+  },
+  {
+    id: 'images', label: 'Đọc ảnh chụp', detail: 'Lấy chữ, lấy bảng hoặc ghép thành PDF',
+    icon: 'M4 8h4l1.5-2.5h5L16 8h4v11H4zM15 13a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+  },
+  {
+    id: 'pdftools', label: 'Tạo, sửa PDF', detail: 'Từ Word, Excel. Tách, gộp, xoay trang',
+    icon: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
+  },
+  {
+    id: 'search', label: 'Tìm hồ sơ', detail: 'Tìm tên, số thụ lý trong nhiều file',
+    icon: 'M16.5 10.5a6 6 0 1 1-12 0 6 6 0 0 1 12 0M15 15l5 5',
+  },
 ]
 
 /* ---------------- Tab 1: Bảng ---------------- */
@@ -692,16 +708,13 @@ function CompareTab() {
 
 export default function App() {
   const [tab, setTab] = useState<TabId>('convert')
-  const tabIndex = TABS.findIndex((t) => t.id === tab)
-  const navStyle = { '--seg-index': tabIndex } as CSSProperties
 
   return (
     <TemplateProvider>
       <main>
         <header className="top-bar content-narrow">
           <h1 className="brand">DocSheet</h1>
-          <nav className="segmented" aria-label="Chức năng chính" style={navStyle}>
-            <span className="segmented-thumb" aria-hidden="true" />
+          <nav className="task-nav" aria-label="Chọn việc cần làm">
             {TABS.map((t) => (
               <button
                 key={t.id}
@@ -710,7 +723,11 @@ export default function App() {
                 aria-current={tab === t.id ? 'page' : undefined}
                 onClick={() => setTab(t.id)}
               >
-                {t.label}
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d={t.icon} />
+                </svg>
+                <span className="task-label">{t.label}</span>
+                <span className="task-detail">{t.detail}</span>
               </button>
             ))}
           </nav>

@@ -464,7 +464,7 @@ export function PdfTab() {
         style={{ '--seg-index': mode === 'pages' ? 0 : word ? 1 : 2 } as CSSProperties}>
         <span className="segmented-thumb" aria-hidden="true" />
         <button type="button" className={mode === 'pages' ? 'active' : undefined} aria-pressed={mode === 'pages'} onClick={() => setMode('pages')}>
-          Trang PDF
+          Tách, gộp trang
         </button>
         <button type="button" className={word ? 'active' : undefined} aria-pressed={word} onClick={() => setMode('word')}>
           Word, Excel sang PDF

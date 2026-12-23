@@ -201,7 +201,7 @@ describe('App integrations (H2–H5)', () => {
 
   it('H3: compares two report periods with multiple files, warnings, previews, and removal', async () => {
     await act(async () => {
-      getButton(container, 'So sánh').click()
+      container.querySelector<HTMLButtonElement>('.task-nav button:nth-of-type(2)')!.click()
     })
     await act(async () => {
       getButton(container, 'Hai kỳ báo cáo').click()

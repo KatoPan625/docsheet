@@ -154,7 +154,7 @@ describe('PdfTab', () => {
     expect(container.querySelector('input')?.accept).toBe('.docx,.xlsx')
     act(() => getButton(container, 'Tìm được chữ').click())
     expect(container.textContent).toContain('Làm PDF scan tìm được chữ')
-    act(() => getButton(container, 'Trang PDF').click())
+    act(() => getButton(container, 'Tách, gộp trang').click())
     expect(container.querySelectorAll('.pdf-page')).toHaveLength(2)
     expect(container.querySelector('.pdf-page.selected')?.textContent).toContain('Trang 2')
   })

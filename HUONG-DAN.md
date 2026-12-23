@@ -8,36 +8,36 @@ Trên trang web, file được xử lý ngay trong trình duyệt, không tải 
 
 | Tab | Chức năng | Cách dùng | Kết quả |
 |---|---|---|---|
-| Bảng | Chuyển bảng Word, PDF sang Excel | Thả file `.docx`, `.pdf` (kể cả bản scan), bấm **Tải Excel** | `.xlsx`, mỗi mục một sheet, có sheet Thống kê |
-| Bảng | Gộp nhiều báo cáo | Thả nhiều file cùng lúc, gồm cả `.xlsx` cũ | Các mục cùng tên gộp vào một sheet, STT đánh lại |
-| Bảng | Lọc và sắp xếp | Chọn Thẩm phán, Loại án, Năm thụ lý hoặc Sắp xếp trước khi tải | File chỉ gồm hồ sơ đang hiển thị |
-| Bảng | Kiểm tra dữ liệu | Mở mục **Kiểm tra dữ liệu** | Danh sách ô thiếu số thụ lý, ngày sai, trùng số, OCR kém chắc chắn |
-| Bảng, Ảnh | Sửa ô kèm ảnh gốc | Bấm vào một ô hoặc một dòng lỗi, sửa, bấm **Lưu và xem ô tiếp** | Báo cáo và thống kê tính lại ngay |
-| Bảng, Ảnh | Sửa hàng loạt lỗi đọc giống nhau | Sửa một ô, bấm **Xem** ở dòng "Còn … ô có …", chọn các ô cần sửa | Các ô đã chọn được sửa cùng lúc, có **Hoàn tác** |
-| Bảng | Lưu phiên làm việc | Đánh dấu **Lưu phiên trên máy này**; lần sau bấm **Mở lại** | File và phần đã sửa còn nguyên trong 7 ngày |
-| Bảng | Chuyển Word, PDF sang Markdown | Bấm **Tải Markdown** ở file cần chuyển | `.md` có tiêu đề, đoạn văn và bảng |
-| Bảng | Chuyển PDF sang Word | Thả file `.pdf` (kể cả bản scan), bấm **PDF sang Word** | `.docx` sửa được, có đoạn văn và bảng thật |
-| Bảng | Đẩy lên Google Sheet | Bấm **Đẩy lên Google Sheet**, đăng nhập Google | Một Google Sheet mới trong Drive của bạn |
-| Bảng, Ảnh | Cảnh báo quá hạn | Mở **Mẫu báo cáo**, thêm thời hạn cho từng loại án ở **Hạn xử lý**, bấm **Lưu** | Số hồ sơ quá hạn, sắp đến hạn và ô được tô màu |
-| Bảng, Ảnh | Báo cáo Word | Bấm **Tải báo cáo Word** | `.docx` khổ ngang gồm bảng thống kê và danh sách từng mục |
-| Bảng, Ảnh | Mẫu báo cáo riêng | Mở mục **Mẫu báo cáo**, sửa từ khóa tìm cột và mã loại án, bấm **Lưu** | Áp dụng cho các báo cáo trên máy này; xuất và nhập được `.json` |
+| Chuyển sang Excel | Chuyển bảng Word, PDF sang Excel | Thả file `.docx`, `.pdf` (kể cả bản scan), bấm **Tải Excel** | `.xlsx`, mỗi mục một sheet, có sheet Thống kê |
+| Chuyển sang Excel | Gộp nhiều báo cáo | Thả nhiều file cùng lúc, gồm cả `.xlsx` cũ | Các mục cùng tên gộp vào một sheet, STT đánh lại |
+| Chuyển sang Excel | Lọc và sắp xếp | Chọn Thẩm phán, Loại án, Năm thụ lý hoặc Sắp xếp trước khi tải | File chỉ gồm hồ sơ đang hiển thị |
+| Chuyển sang Excel | Kiểm tra dữ liệu | Mở mục **Kiểm tra dữ liệu** | Danh sách ô thiếu số thụ lý, ngày sai, trùng số, OCR kém chắc chắn |
+| Chuyển sang Excel; Đọc ảnh chụp | Sửa ô kèm ảnh gốc | Bấm vào một ô hoặc một dòng lỗi, sửa, bấm **Lưu và xem ô tiếp** | Báo cáo và thống kê tính lại ngay |
+| Chuyển sang Excel; Đọc ảnh chụp | Sửa hàng loạt lỗi đọc giống nhau | Sửa một ô, bấm **Xem** ở dòng "Còn … ô có …", chọn các ô cần sửa | Các ô đã chọn được sửa cùng lúc, có **Hoàn tác** |
+| Chuyển sang Excel | Lưu phiên làm việc | Đánh dấu **Lưu phiên trên máy này**; lần sau bấm **Mở lại** | File và phần đã sửa còn nguyên trong 7 ngày |
+| Chuyển sang Excel | Chuyển Word, PDF sang Markdown | Bấm **Tải Markdown** ở file cần chuyển | `.md` có tiêu đề, đoạn văn và bảng |
+| Chuyển sang Excel | Chuyển PDF sang Word | Thả file `.pdf` (kể cả bản scan), bấm **PDF sang Word** | `.docx` sửa được, có đoạn văn và bảng thật |
+| Chuyển sang Excel | Đẩy lên Google Sheet | Bấm **Đẩy lên Google Sheet**, đăng nhập Google | Một Google Sheet mới trong Drive của bạn |
+| Chuyển sang Excel; Đọc ảnh chụp | Cảnh báo quá hạn | Mở **Mẫu báo cáo**, thêm thời hạn cho từng loại án ở **Hạn xử lý**, bấm **Lưu** | Số hồ sơ quá hạn, sắp đến hạn và ô được tô màu |
+| Chuyển sang Excel; Đọc ảnh chụp | Báo cáo Word | Bấm **Tải báo cáo Word** | `.docx` khổ ngang gồm bảng thống kê và danh sách từng mục |
+| Chuyển sang Excel; Đọc ảnh chụp | Mẫu báo cáo riêng | Mở mục **Mẫu báo cáo**, sửa từ khóa tìm cột và mã loại án, bấm **Lưu** | Áp dụng cho các báo cáo trên máy này; xuất và nhập được `.json` |
 | So sánh | Hai danh sách | Chọn file A và B, chọn cột khóa, bấm **So sánh** | Người khớp, thiếu, trùng ở mỗi bên |
 | So sánh | Hai kỳ báo cáo | Chọn **Hai kỳ báo cáo**, thả file kỳ trước và kỳ sau | Hồ sơ mới, không còn trong danh sách, chuyển mục |
-| Ảnh | Gộp ảnh thành PDF | Thả ảnh, sắp thứ tự bằng nút mũi tên, bấm **Tải PDF** | Một PDF khổ A4, mỗi ảnh một trang |
-| Ảnh | Đọc chữ trong ảnh | Thả ảnh, bấm **Đọc chữ**, sửa nếu cần, bấm **Tải Markdown** hoặc **Chép** | Một file `.md` theo thứ tự ảnh |
-| Ảnh | Lấy bảng trong ảnh | Thả ảnh các trang theo thứ tự, bấm **Lấy bảng ra Excel** | Báo cáo như tab Bảng; bảng tràn trang được nối lại |
-| Ảnh | Nắn thẳng ảnh chụp giấy tờ | Tự chạy khi thêm ảnh; bấm **Chỉnh góc** nếu máy cắt sai | Giấy được cắt khỏi nền, nắn thẳng, khử bóng trước khi đọc |
-| PDF | Tách, gộp, xoay, xóa trang | Thả một hay nhiều PDF, sắp xếp trang, bấm **Tải PDF** hoặc **Tách trang đã chọn** | PDF mới, file gốc không đổi |
-| PDF | Chuyển Word, Excel sang PDF trên web | Chọn **Word, Excel sang PDF**, thả một file `.docx` hoặc `.xlsx`, bấm **Lưu thành PDF** | Lưu PDF trong hộp thoại in. Với Excel, có thể chọn **Tải Word** |
-| PDF | Làm PDF scan tìm được chữ | Chọn **Tìm được chữ**, thả file, bấm **Tạo PDF tìm được chữ** rồi **Tải PDF** | PDF nhìn y như cũ, bấm Ctrl+F và chép chữ được |
-| Tìm | Tìm hồ sơ trong nhiều file | Thả file hoặc bấm **Chọn thư mục**, gõ số thụ lý hoặc tên | Hồ sơ nằm ở file nào, mục nào, dòng nào; tải được Excel |
+| Đọc ảnh chụp | Gộp ảnh thành PDF | Thả ảnh, sắp thứ tự bằng nút mũi tên, bấm **Tải PDF** | Một PDF khổ A4, mỗi ảnh một trang |
+| Đọc ảnh chụp | Đọc chữ trong ảnh | Thả ảnh, bấm **Đọc chữ**, sửa nếu cần, bấm **Tải Markdown** hoặc **Chép** | Một file `.md` theo thứ tự ảnh |
+| Đọc ảnh chụp | Lấy bảng trong ảnh | Thả ảnh các trang theo thứ tự, bấm **Lấy bảng ra Excel** | Báo cáo như tab Chuyển sang Excel; bảng tràn trang được nối lại |
+| Đọc ảnh chụp | Nắn thẳng ảnh chụp giấy tờ | Tự chạy khi thêm ảnh; bấm **Chỉnh góc** nếu máy cắt sai | Giấy được cắt khỏi nền, nắn thẳng, khử bóng trước khi đọc |
+| Tạo, sửa PDF | Tách, gộp, xoay, xóa trang | Thả một hay nhiều PDF, sắp xếp trang, bấm **Tải PDF** hoặc **Tách trang đã chọn** | PDF mới, file gốc không đổi |
+| Tạo, sửa PDF | Chuyển Word, Excel sang PDF trên web | Chọn **Word, Excel sang PDF**, thả một file `.docx` hoặc `.xlsx`, bấm **Lưu thành PDF** | Lưu PDF trong hộp thoại in. Với Excel, có thể chọn **Tải Word** |
+| Tạo, sửa PDF | Làm PDF scan tìm được chữ | Chọn **Tìm được chữ**, thả file, bấm **Tạo PDF tìm được chữ** rồi **Tải PDF** | PDF nhìn y như cũ, bấm Ctrl+F và chép chữ được |
+| Tìm hồ sơ | Tìm hồ sơ trong nhiều file | Thả file hoặc bấm **Chọn thư mục**, gõ số thụ lý hoặc tên | Hồ sơ nằm ở file nào, mục nào, dòng nào; tải được Excel |
 | Công cụ trên máy | Chuyển Word sang PDF hàng loạt | Bấm đúp `tools\Word sang PDF.cmd`, chọn thư mục | PDF cùng tên, nằm cạnh file Word |
 
 ## Vài thao tác thường dùng
 
 ### Rà một bản scan
 
-1. Thả PDF scan vào tab **Bảng** và đợi nhận dạng xong.
+1. Thả PDF scan vào tab **Chuyển sang Excel** và đợi nhận dạng xong.
 2. Mở **Kiểm tra dữ liệu**, bấm dòng đầu tiên.
 3. So chữ trong ô với ảnh gốc phía trên, sửa nếu sai, bấm **Lưu và xem ô tiếp** (hoặc Ctrl+Enter).
 4. Hết ô cần xem thì bấm **Tải Excel**.
@@ -48,7 +48,7 @@ Nếu không bật lưu phiên, các sửa đổi chỉ nằm trên trang đang 
 
 ### Tìm một hồ sơ trong cả thư mục
 
-1. Mở tab **Tìm**, bấm **Chọn thư mục** hoặc kéo thư mục vào trang. Trang đọc file Word, PDF, Excel, kể cả trong thư mục con.
+1. Mở tab **Tìm hồ sơ**, bấm **Chọn thư mục** hoặc kéo thư mục vào trang. Trang đọc file Word, PDF, Excel, kể cả trong thư mục con.
 2. Gõ số thụ lý, tên hoặc ngày. Gõ không dấu vẫn tìm được. Gõ nhiều từ thì kết quả phải có đủ các từ đó trong cùng một dòng.
 3. Bấm vào kết quả để xem cả dòng, hoặc **Tải Excel** để lấy toàn bộ kết quả.
 
@@ -58,7 +58,7 @@ File scan chưa được đọc ngay vì chậm: bấm **Đọc bản scan (ch�
 
 ### Đọc ảnh chụp bằng điện thoại
 
-1. Ở tab **Ảnh**, thêm ảnh. Dòng dưới tên ảnh cho biết **Đã nắn thẳng** hay **Giữ nguyên ảnh**, và ảnh nhỏ bên trái là kết quả sau khi cắt.
+1. Ở tab **Đọc ảnh chụp**, thêm ảnh. Dòng dưới tên ảnh cho biết **Đã nắn thẳng** hay **Giữ nguyên ảnh**, và ảnh nhỏ bên trái là kết quả sau khi cắt.
 2. Nếu cắt sai hoặc máy không tìm thấy tờ giấy, bấm **Chỉnh góc**, kéo bốn điểm vào bốn góc giấy rồi bấm **Xong**. Bấm **Dùng cả ảnh** nếu không muốn cắt.
 3. Bấm **Đọc chữ**, **Lấy bảng ra Excel** hoặc **Tải PDF**. Cả ba đều dùng ảnh đã nắn.
 
@@ -66,10 +66,10 @@ Nên chụp cho thấy đủ bốn mép giấy trên nền khác màu giấy, gi
 
 ### Làm dở, hôm sau làm tiếp
 
-1. Ở tab **Bảng**, đánh dấu **Lưu phiên trên máy này** và đợi dòng **Đã lưu lúc**.
+1. Ở tab **Chuyển sang Excel**, đánh dấu **Lưu phiên trên máy này** và đợi dòng **Đã lưu lúc**.
 2. Lần sau mở trang trên cùng máy, cùng trình duyệt, bấm **Mở lại**.
 
-File và phần đã sửa nằm trong trình duyệt của máy đó, tự xóa sau 7 ngày. Bỏ đánh dấu hoặc bấm **Xóa** là xóa ngay. Đừng bật trên máy dùng chung. Tab **Ảnh** chưa lưu phiên được.
+File và phần đã sửa nằm trong trình duyệt của máy đó, tự xóa sau 7 ngày. Bỏ đánh dấu hoặc bấm **Xóa** là xóa ngay. Đừng bật trên máy dùng chung. Tab **Đọc ảnh chụp** chưa lưu phiên được.
 
 ### Theo dõi hạn xử lý
 
@@ -90,7 +90,7 @@ Có hai cách:
 | Số file | Từng file `.docx` hoặc `.xlsx` | Cả thư mục, nhận cả `.doc`, `.rtf` |
 | Hợp với | Xem nhanh, gửi nội bộ | Văn bản để nộp, ký, lưu |
 
-**Trên web:** tab **PDF**, chọn **Word, Excel sang PDF**, thả một file `.docx` hoặc `.xlsx`, xem trước rồi bấm **Lưu thành PDF**. Trong hộp thoại in, chọn lưu dưới dạng PDF. Nếu thấy ngày giờ hoặc địa chỉ trang ở mép giấy, bỏ chọn Đầu trang và chân trang. Nên dùng Chrome hoặc Edge.
+**Trên web:** tab **Tạo, sửa PDF**, chọn **Word, Excel sang PDF**, thả một file `.docx` hoặc `.xlsx`, xem trước rồi bấm **Lưu thành PDF**. Trong hộp thoại in, chọn lưu dưới dạng PDF. Nếu thấy ngày giờ hoặc địa chỉ trang ở mép giấy, bỏ chọn Đầu trang và chân trang. Nên dùng Chrome hoặc Edge.
 
 Với Excel, bấm **Tải Word** để lưu bản `.docx` đang xem. Mỗi sheet có nội dung bắt đầu ở trang mới, giữ thứ tự và ô gộp của bảng. Trang bỏ qua sheet, dòng và cột ẩn. Mỗi bảng tối đa 63 cột hiện. Chữ cỡ 13; sheet quá dài (hơn khoảng 10 trang) hoặc quá nhiều cột thì tự giảm dần, thấp nhất là cỡ 9, và trang có báo. Không giữ biểu đồ, ảnh, màu nền hoặc cỡ chữ gốc. File `.xls` cần lưu thành `.xlsx` trong Excel trước.
 
@@ -98,7 +98,7 @@ Với Excel, bấm **Tải Word** để lưu bản `.docx` đang xem. Mỗi shee
 
 ### Tách vài trang khỏi PDF
 
-Ở tab **PDF**, gõ khoảng trang như `1-3, 5, 8-` rồi bấm **Chọn**, sau đó bấm **Tách trang đã chọn**. `8-` nghĩa là từ trang 8 đến hết.
+Ở tab **Tạo, sửa PDF**, gõ khoảng trang như `1-3, 5, 8-` rồi bấm **Chọn**, sau đó bấm **Tách trang đã chọn**. `8-` nghĩa là từ trang 8 đến hết.
 
 ### Cài như ứng dụng và dùng khi mất mạng
 

@@ -91,7 +91,7 @@ describe('SearchTab (S2)', () => {
       root.render(<App />)
     })
     await act(async () => {
-      getButton(container, 'Tìm').click()
+      container.querySelector<HTMLButtonElement>('.task-nav button:last-of-type')!.click()
     })
   })
 
@@ -102,9 +102,9 @@ describe('SearchTab (S2)', () => {
     container.remove()
   })
 
-  it('adds 5th tab "Tìm", drops folder with multi-batch readEntries, skips temp/unsupported/duplicates, focuses search, highlights, and expands rows', async () => {
-    const navButtons = Array.from(container.querySelectorAll('nav.segmented button')).map((b) => b.textContent?.trim())
-    expect(navButtons).toEqual(['Bảng', 'So sánh', 'Ảnh', 'PDF', 'Tìm'])
+  it('adds 5th tab "Tìm hồ sơ", drops folder with multi-batch readEntries, skips temp/unsupported/duplicates, focuses search, highlights, and expands rows', async () => {
+    const navButtons = Array.from(container.querySelectorAll('.task-nav .task-label')).map((b) => b.textContent?.trim())
+    expect(navButtons).toEqual(['Chuyển sang Excel', 'So sánh', 'Đọc ảnh chụp', 'Tạo, sửa PDF', 'Tìm hồ sơ'])
     expect(container.textContent).toContain('Tìm hồ sơ trong nhiều file')
 
     const makeFileEntry = (name: string, content = 'x', lastModified = 10) => {
