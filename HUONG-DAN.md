@@ -28,7 +28,7 @@ Trên trang web, file được xử lý ngay trong trình duyệt, không tải 
 | Ảnh | Lấy bảng trong ảnh | Thả ảnh các trang theo thứ tự, bấm **Lấy bảng ra Excel** | Báo cáo như tab Bảng; bảng tràn trang được nối lại |
 | Ảnh | Nắn thẳng ảnh chụp giấy tờ | Tự chạy khi thêm ảnh; bấm **Chỉnh góc** nếu máy cắt sai | Giấy được cắt khỏi nền, nắn thẳng, khử bóng trước khi đọc |
 | PDF | Tách, gộp, xoay, xóa trang | Thả một hay nhiều PDF, sắp xếp trang, bấm **Tải PDF** hoặc **Tách trang đã chọn** | PDF mới, file gốc không đổi |
-| PDF | Chuyển Word sang PDF trên web | Chọn **Word sang PDF**, thả file `.docx`, bấm **Lưu thành PDF** | Hộp thoại in mở ra, chọn lưu dưới dạng PDF |
+| PDF | Chuyển Word, Excel sang PDF trên web | Chọn **Word, Excel sang PDF**, thả một file `.docx` hoặc `.xlsx`, bấm **Lưu thành PDF** | Lưu PDF trong hộp thoại in. Với Excel, có thể chọn **Tải Word** |
 | PDF | Làm PDF scan tìm được chữ | Chọn **Tìm được chữ**, thả file, bấm **Tạo PDF tìm được chữ** rồi **Tải PDF** | PDF nhìn y như cũ, bấm Ctrl+F và chép chữ được |
 | Tìm | Tìm hồ sơ trong nhiều file | Thả file hoặc bấm **Chọn thư mục**, gõ số thụ lý hoặc tên | Hồ sơ nằm ở file nào, mục nào, dòng nào; tải được Excel |
 | Công cụ trên máy | Chuyển Word sang PDF hàng loạt | Bấm đúp `tools\Word sang PDF.cmd`, chọn thư mục | PDF cùng tên, nằm cạnh file Word |
@@ -79,7 +79,7 @@ File và phần đã sửa nằm trong trình duyệt của máy đó, tự xóa
 
 Hạn được cộng thẳng từ ngày ghi trong ô số thụ lý, không trừ thời gian gia hạn hay tạm đình chỉ. Đây là công cụ nhắc việc, không thay cho việc tính hạn theo luật.
 
-### Chuyển Word sang PDF
+### Chuyển Word, Excel sang PDF
 
 Có hai cách:
 
@@ -87,10 +87,12 @@ Có hai cách:
 |---|---|---|
 | Giống bản Word | Gần giống, chỗ ngắt trang có thể lệch | Đúng như Word xuất ra |
 | Cần cài Word | Không | Có |
-| Số file | Từng file `.docx` | Cả thư mục, nhận cả `.doc`, `.rtf` |
+| Số file | Từng file `.docx` hoặc `.xlsx` | Cả thư mục, nhận cả `.doc`, `.rtf` |
 | Hợp với | Xem nhanh, gửi nội bộ | Văn bản để nộp, ký, lưu |
 
-**Trên web:** tab **PDF**, chọn **Word sang PDF**, thả file, bấm **Lưu thành PDF**. Trong hộp thoại in, chọn lưu dưới dạng PDF. Nếu thấy ngày giờ hoặc địa chỉ trang ở mép giấy, bỏ chọn Đầu trang và chân trang. Nên dùng Chrome hoặc Edge.
+**Trên web:** tab **PDF**, chọn **Word, Excel sang PDF**, thả một file `.docx` hoặc `.xlsx`, xem trước rồi bấm **Lưu thành PDF**. Trong hộp thoại in, chọn lưu dưới dạng PDF. Nếu thấy ngày giờ hoặc địa chỉ trang ở mép giấy, bỏ chọn Đầu trang và chân trang. Nên dùng Chrome hoặc Edge.
+
+Với Excel, bấm **Tải Word** để lưu bản `.docx` đang xem. Mỗi sheet có nội dung bắt đầu ở trang mới, giữ thứ tự và ô gộp của bảng. Trang bỏ qua sheet, dòng và cột ẩn. Mỗi bảng tối đa 63 cột hiện. Chữ cỡ 13; sheet quá dài (hơn khoảng 10 trang) hoặc quá nhiều cột thì tự giảm dần, thấp nhất là cỡ 9, và trang có báo. Không giữ biểu đồ, ảnh, màu nền hoặc cỡ chữ gốc. File `.xls` cần lưu thành `.xlsx` trong Excel trước.
 
 **Trên máy:** bấm đúp `tools\Word sang PDF.cmd` rồi chọn thư mục, hoặc kéo file, thư mục Word thả lên nó, đợi đến dòng **Tóm tắt**. File gốc không đổi. PDF đã có sẵn thì được bỏ qua: muốn tạo lại, hãy xóa PDF cũ trước. Thư mục con không được quét. Muốn chép sang máy khác, chép cả hai file `Word sang PDF.cmd` và `word-sang-pdf.ps1`.
 

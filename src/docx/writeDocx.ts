@@ -1,6 +1,6 @@
 import JSZip from 'jszip'
 import type { Item, WordColumns } from './parseDocx'
-import { headerCount, headerMerges } from '../excel/xlsx'
+import { headerCount, headerMerges, type Merge } from '../excel/xlsx'
 
 const mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -25,20 +25,49 @@ const styles = `<w:styles xmlns:w="${word}">
   </w:style>`).join('')}
 </w:styles>`
 
-function paragraph(text: string, { bold = false, center = false, level = 0, cell = false, firstLine = 0, justify = false } = {}) {
+const sides = ['top', 'left', 'bottom', 'right'] as const
+export interface CellStyle {
+  bold?: boolean
+  align?: 'left' | 'center' | 'right' | 'justify'
+  valign?: 'top' | 'center' | 'bottom'
+  borders?: Partial<Record<typeof sides[number], boolean>>
+}
+
+export type WordTable = Extract<Item, { kind: 't' }> & {
+  merges?: Merge[]
+  styles?: CellStyle[][]
+  fontSize?: number // points, 13 by default
+}
+
+function cellProperties(style?: CellStyle) {
+  const edges = sides.filter(side => style?.borders?.[side])
+    .map(side => `<w:${side} w:val="single" w:sz="4"/>`).join('')
+  const vertical = style?.valign ? `<w:vAlign w:val="${style.valign}"/>` : ''
+  return (edges ? `<w:tcBorders>${edges}</w:tcBorders>` : '') + vertical
+}
+
+function paragraph(text: string, options: CellStyle & {
+  center?: boolean, level?: number, cell?: boolean, firstLine?: number, justify?: boolean, fontSize?: number
+} = {}) {
+  const { bold, center, level, cell, firstLine, justify, fontSize } = options
   const style = level ? `<w:pStyle w:val="Heading${level}"/>` : ''
-  const align = center ? '<w:jc w:val="center"/>' : justify ? '<w:jc w:val="both"/>' : ''
+  const alignment = options.align ?? (center ? 'center' : justify ? 'justify' : undefined)
+  const align = alignment ? `<w:jc w:val="${alignment === 'justify' ? 'both' : alignment}"/>` : ''
   const spacing = cell ? '<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>' : '<w:spacing w:after="120"/>'
   const indent = firstLine ? `<w:ind w:firstLine="${Math.round(firstLine * 20)}"/>` : ''
-  const format = bold ? '<w:rPr><w:b/><w:bCs/></w:rPr>' : ''
+  const size = fontSize ? `<w:sz w:val="${fontSize * 2}"/><w:szCs w:val="${fontSize * 2}"/>` : ''
+  const weight = bold ? '<w:b/><w:bCs/>' : ''
+  const format = weight || size ? `<w:rPr>${weight}${size}</w:rPr>` : ''
+  // The paragraph mark sets the height of the last line too.
+  const mark = size && `<w:rPr>${size}</w:rPr>`
   const content = text.replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&apos;')
     .split(/\r\n?|\n/).map(line => `<w:t xml:space="preserve">${line}</w:t>`).join('<w:br/>')
-  return `<w:p><w:pPr>${style}${spacing}${indent}${align}</w:pPr><w:r>${format}${content}</w:r></w:p>`
+  return `<w:p><w:pPr>${style}${spacing}${indent}${align}${mark}</w:pPr><w:r>${format}${content}</w:r></w:p>`
 }
 
-function table(data: Extract<Item, { kind: 't' }> | WordColumns, width: number) {
+function table(data: WordTable | WordColumns, width: number) {
   const pair = 'fraction' in data ? data : undefined
   const { rows, spanRows, widths } = 'rows' in data ? data : {
     rows: [['', '']], spanRows: new Set<number>(), widths: [data.fraction, 1 - data.fraction],
@@ -56,30 +85,41 @@ function table(data: Extract<Item, { kind: 't' }> | WordColumns, width: number) 
     return edge - start
   })
   const grid = columns.map(w => `<w:gridCol w:w="${w}"/>`).join('')
+  const formats = 'rows' in data ? data.styles : undefined
+  const fontSize = 'rows' in data ? data.fontSize : undefined
   const borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV']
-    .map(side => `<w:${side} w:val="${pair ? 'nil' : 'single'}" w:sz="4"/>`).join('')
+    .map(side => `<w:${side} w:val="${pair || formats ? 'nil' : 'single'}" w:sz="4"/>`).join('')
   const headers = 'rows' in data ? data.headerCount ?? headerCount(rows) : 0
   const headerRows = Array.from({ length: headers }, (_, i) => i).filter(i => !spanRows.has(i))
-  const merges = headerMerges({ name: '', rows, headerRows })
+  const explicit = 'rows' in data ? data.merges : undefined
+  const merges = explicit ?? headerMerges({ name: '', rows, headerRows })
+  const byRow = new Map<number, Merge[]>()
+  for (const merge of merges) {
+    for (let i = merge.r0; i <= merge.r1; i++) {
+      if (!byRow.has(i)) byRow.set(i, [])
+      byRow.get(i)!.push(merge)
+    }
+  }
   const body = rows.map((row, i) => {
     const header = i < headers
     const span = spanRows.has(i)
     const cells = columns.map((w, c) => {
-      const m = header && merges.find(m => i >= m.r0 && i <= m.r1 && c >= m.c0 && c <= m.c1)
+      const m = (explicit || header) && byRow.get(i)?.find(m => c >= m.c0 && c <= m.c1)
       if ((span && c) || (m && c !== m.c0)) return ''
       const size = span ? count : m ? m.c1 - c + 1 : 1
       const horizontal = size > 1 ? `<w:gridSpan w:val="${size}"/>` : ''
       if (size > 1) w = columns.slice(c, c + size).reduce((a, b) => a + b)
       const vertical = m && m.r1 > m.r0 ? `<w:vMerge w:val="${i === m.r0 ? 'restart' : 'continue'}"/>` : ''
+      const style = formats?.[i]?.[c]
       const content = pair
         ? (c ? pair.right : pair.left).map(l => paragraph(l.text, { bold: l.bold, center: true, cell: true })).join('')
-        : paragraph(row[c] ?? '', { bold: header, center: header, cell: true })
-      return `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${horizontal}${vertical}</w:tcPr>${content}</w:tc>`
+        : paragraph(row[c] ?? '', formats ? { ...style, cell: true, fontSize } : { bold: header, center: header, cell: true })
+      return `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${horizontal}${vertical}${cellProperties(style)}</w:tcPr>${content}</w:tc>`
     }).join('')
     return `<w:tr><w:trPr><w:cantSplit/>${header ? '<w:tblHeader/>' : ''}</w:trPr>${cells}</w:tr>`
   }).join('')
   return `<w:tbl><w:tblPr><w:tblW w:w="${width}" w:type="dxa"/><w:tblBorders>${borders}</w:tblBorders>
-    <w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="57" w:type="dxa"/><w:right w:w="57" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${grid}</w:tblGrid>${body}</w:tbl><w:p/>`
+    <w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="57" w:type="dxa"/><w:right w:w="57" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${grid}</w:tblGrid>${body}</w:tbl>`
 }
 
 interface Paper {
@@ -88,7 +128,12 @@ interface Paper {
   margins?: { left: number; right: number; top: number; bottom: number }
 }
 
-export async function itemsToDocx(items: Item[], { width = 595.28, height = 841.89, margins }: Paper = {}): Promise<Blob> {
+export interface WordSection {
+  items: (Item | WordTable)[]
+  paper?: Paper
+}
+
+function sectionXml({ items, paper: { width = 595.28, height = 841.89, margins } = {} }: WordSection, last: boolean) {
   const w = Math.round(width * 20)
   const h = Math.round(height * 20)
   const left = margin(margins?.left)
@@ -101,8 +146,9 @@ export async function itemsToDocx(items: Item[], { width = 595.28, height = 841.
     if (pair) {
       while (items[i + 1]?.columns === pair) i++
       blocks.push(table(pair, available))
-    } else if (item.kind === 't') blocks.push(table(item, available))
-    else if (item.kind === 'h') blocks.push(paragraph(item.h.title, { level: item.h.level }))
+    } else if (item.kind === 't') {
+      blocks.push(table(item, available))
+    } else if (item.kind === 'h') blocks.push(paragraph(item.h.title, { level: item.h.level }))
     else {
       let line = item
       let text = line.text
@@ -118,8 +164,24 @@ export async function itemsToDocx(items: Item[], { width = 595.28, height = 841.
       const justify = ends.length >= 2 && Math.max(...ends) - Math.min(...ends) <= 2.5
       blocks.push(paragraph(text, { ...item, justify }))
     }
+    if ((pair || item.kind === 't') && blocks.at(-1) && (last || i < items.length - 1)) blocks.push('<w:p/>')
   }
 
+  const properties = `<w:sectPr><w:pgSz w:w="${w}" w:h="${h}" w:orient="${w > h ? 'landscape' : 'portrait'}"/>
+    <w:pgMar w:top="${margin(margins?.top)}" w:right="${right}" w:bottom="${margin(margins?.bottom)}" w:left="${left}" w:header="720" w:footer="720" w:gutter="0"/>
+    </w:sectPr>`
+  const content = blocks.join('')
+  if (last) return `${content}
+    ${properties}`
+  return `${content}<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr>${properties}</w:pPr></w:p>`
+}
+
+export async function itemsToDocx(items: Item[], paper: Paper = {}): Promise<Blob> {
+  return sectionsToDocx([{ items, paper }])
+}
+
+export async function sectionsToDocx(sections: WordSection[]): Promise<Blob> {
+  const body = sections.map((section, i) => sectionXml(section, i === sections.length - 1)).join('')
   const zip = new JSZip()
   zip.file('[Content_Types].xml', `<Types xmlns="${pkg}/content-types">
     <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
@@ -133,9 +195,6 @@ export async function itemsToDocx(items: Item[], { width = 595.28, height = 841.
   zip.file('_rels/.rels', relationship('officeDocument', 'word/document.xml'))
   zip.file('word/_rels/document.xml.rels', relationship('styles', 'styles.xml'))
   zip.file('word/styles.xml', styles)
-  zip.file('word/document.xml', `<w:document xmlns:w="${word}"><w:body>${blocks.join('')}
-    <w:sectPr><w:pgSz w:w="${w}" w:h="${h}" w:orient="${w > h ? 'landscape' : 'portrait'}"/>
-    <w:pgMar w:top="${margin(margins?.top)}" w:right="${right}" w:bottom="${margin(margins?.bottom)}" w:left="${left}" w:header="720" w:footer="720" w:gutter="0"/>
-    </w:sectPr></w:body></w:document>`)
+  zip.file('word/document.xml', `<w:document xmlns:w="${word}"><w:body>${body}</w:body></w:document>`)
   return zip.generateAsync({ type: 'blob', mimeType: mime, compression: 'DEFLATE' })
 }

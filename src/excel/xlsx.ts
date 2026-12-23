@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs'
+import { cellText } from './cellText'
 import type { Row } from '../merge/merge'
 import { type CellOcr, sheetNames, type Section, type Table } from '../docx/parseDocx'
 
@@ -157,7 +158,7 @@ export async function readXlsx(data: ArrayBuffer): Promise<Section[]> {
     const rows: Table = []
     ws.eachRow({ includeEmpty: true }, (row) => {
       const cells: string[] = []
-      for (let c = 1; c <= ws.columnCount; c++) cells.push(row.getCell(c).text.trim())
+      for (let c = 1; c <= ws.columnCount; c++) cells.push(cellText(row.getCell(c), true).trim())
       rows.push(cells)
     })
     return { title: ws.name, tables: rows.length ? [rows] : [] }

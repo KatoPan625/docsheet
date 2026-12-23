@@ -458,7 +458,7 @@ export function PdfTab() {
   const header = (
     <>
       <h2 className={(mode === 'pages' && hasPages) || search ? 'sr-only' : 'tab-title'}>
-        {word ? 'Chuyển Word sang PDF' : search ? 'Làm PDF scan tìm được chữ' : 'Tách, gộp, xoay trang PDF'}
+        {word ? 'Chuyển Word, Excel sang PDF' : search ? 'Làm PDF scan tìm được chữ' : 'Tách, gộp, xoay trang PDF'}
       </h2>
       <div className="segmented segmented-3" role="group" aria-label="Chế độ PDF"
         style={{ '--seg-index': mode === 'pages' ? 0 : word ? 1 : 2 } as CSSProperties}>
@@ -467,7 +467,7 @@ export function PdfTab() {
           Trang PDF
         </button>
         <button type="button" className={word ? 'active' : undefined} aria-pressed={word} onClick={() => setMode('word')}>
-          Word sang PDF
+          Word, Excel sang PDF
         </button>
         <button type="button" className={search ? 'active' : undefined} aria-pressed={search} onClick={() => setMode('search')}>
           Tìm được chữ

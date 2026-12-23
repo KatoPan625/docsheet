@@ -23,6 +23,7 @@ function deferred<T>(): Deferred<T> {
 }
 
 const mocks = vi.hoisted(() => ({
+  xlsxToDocx: vi.fn(),
   renderWord: vi.fn(),
   printWord: vi.fn(),
   download: vi.fn<(blob: Blob, name: string) => void>(),
@@ -30,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   workerSrc: '',
 }))
 
+vi.mock('../excel/xlsxToDocx', () => ({ xlsxToDocx: mocks.xlsxToDocx }))
 vi.mock('./wordPrint', () => ({ renderWord: mocks.renderWord, printWord: mocks.printWord }))
 
 vi.mock('../download', async (importOriginal) => {
@@ -112,6 +114,7 @@ describe('PdfTab', () => {
   beforeEach(() => {
     ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
     mocks.download.mockReset()
+    mocks.xlsxToDocx.mockReset()
     mocks.renderWord.mockReset()
     mocks.printWord.mockReset()
     mocks.getDocument.mockReset()
@@ -147,8 +150,8 @@ describe('PdfTab', () => {
     await flushTimers()
     act(() => container.querySelector<HTMLInputElement>('.pdf-page input')!.click())
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="Đưa trang 1 sang phải"]')!.click())
-    act(() => getButton(container, 'Word sang PDF').click())
-    expect(container.querySelector('input')?.accept).toBe('.docx')
+    act(() => getButton(container, 'Word, Excel sang PDF').click())
+    expect(container.querySelector('input')?.accept).toBe('.docx,.xlsx')
     act(() => getButton(container, 'Tìm được chữ').click())
     expect(container.textContent).toContain('Làm PDF scan tìm được chữ')
     act(() => getButton(container, 'Trang PDF').click())
@@ -156,9 +159,38 @@ describe('PdfTab', () => {
     expect(container.querySelector('.pdf-page.selected')?.textContent).toContain('Trang 2')
   })
 
+  it('previews and downloads the same converted Word file', async () => {
+    const blob = new Blob(['Bảng'])
+    mocks.xlsxToDocx.mockResolvedValueOnce({ blob, notes: ['Một dòng ẩn'] })
+    mocks.renderWord.mockResolvedValueOnce({ width: 800, note: 'Ghi chú in' })
+    act(() => getButton(container, 'Word, Excel sang PDF').click())
+    await selectFiles(container, [new File(['a'], 'Bang.01.XLSX')])
+    const [file] = mocks.renderWord.mock.calls[0]
+    expect(file.name).toBe('Bang.01.docx')
+    expect(await file.text()).toBe('Bảng')
+    expect(container.textContent).toContain('Một dòng ẩn Ghi chú in')
+    act(() => getButton(container, 'Tải Word').click())
+    expect(mocks.download.mock.calls[0][0]).toBe(blob)
+    expect(mocks.download.mock.calls[0][1]).toBe(file.name)
+  })
+
+  it('ignores conversion after switching files and explains legacy xls', async () => {
+    const first = deferred<{ blob: Blob, notes: string[] }>()
+    mocks.xlsxToDocx.mockReturnValueOnce(first.promise)
+    act(() => getButton(container, 'Word, Excel sang PDF').click())
+    await selectFiles(container, [new File(['a'], 'a.xlsx')])
+    expect(mocks.xlsxToDocx).toHaveBeenCalledOnce()
+    await selectFiles(container, [new File(['b'], 'b.xls')])
+    first.resolve({ blob: new Blob(), notes: [] })
+    await flushTimers()
+    expect(container.querySelector('[role=alert]')?.textContent).toContain('Hãy lưu thành .xlsx trong Excel')
+    expect(mocks.renderWord).not.toHaveBeenCalled()
+    expect(container.textContent).not.toContain('Tải Word')
+  })
+
   it('prints the same iframe as the Word preview', async () => {
     mocks.renderWord.mockResolvedValueOnce({ width: 800, note: 'Bỏ qua ảnh đầu trang' })
-    act(() => getButton(container, 'Word sang PDF').click())
+    act(() => getButton(container, 'Word, Excel sang PDF').click())
     await selectFiles(container, [new File(['a'], 'a.docx')])
     const iframe = container.querySelector('iframe')
     expect(iframe).toBe(mocks.renderWord.mock.calls[0][1])
@@ -170,7 +202,7 @@ describe('PdfTab', () => {
   it('ignores a late Word result after replacing the document', async () => {
     const first = deferred<{ width: number; note: string }>()
     mocks.renderWord.mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error('File mới bị hỏng'))
-    act(() => getButton(container, 'Word sang PDF').click())
+    act(() => getButton(container, 'Word, Excel sang PDF').click())
     await selectFiles(container, [new File(['a'], 'a.docx')])
     expect(container.querySelector('iframe')?.getAttribute('sandbox')).toBe('allow-same-origin allow-modals')
     await selectFiles(container, [new File(['b'], 'b.docx')])

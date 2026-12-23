@@ -103,6 +103,13 @@ function prepareStyles(styles: Style[], children: Paragraph[]) {
       if (item.runProps?.fontSize) item.cssStyle['font-size'] = item.runProps.fontSize
       item.cssStyle['min-height'] = '1lh'
     }
+    // The browser takes the line height from the paragraph, so text smaller than Normal would keep tall lines.
+    const size = item.runProps?.fontSize
+    if (item.type === 'paragraph' && size && item.children?.length &&
+      item.children.every(run => run.type === 'run' && run.cssStyle?.['font-size'] === size)) {
+      item.cssStyle ??= {}
+      item.cssStyle['font-size'] = size
+    }
     if (item.keepNext ?? keep.has(item.styleName)) {
       item.cssStyle ??= {}
       item.cssStyle['break-after'] = 'avoid'
