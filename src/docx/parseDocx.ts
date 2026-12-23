@@ -134,10 +134,43 @@ const isSectionRow = (text: string) =>
   ARABIC.test(text) ||
   (/\p{L}/u.test(text) && text === text.toLocaleUpperCase('vi') && text.length <= 80)
 
-/** Index of the first numbered data row before `end`, or `end`. A "1 | 2 | 3" column-number row is still header. */
-export function firstDataRow(rows: Table, end: number): number {
-  const i = rows.findIndex((r) => /^\d+\.?$/.test((r[0] ?? '').trim()) && r.some((c, k) => c.trim() !== String(k + 1)))
-  return i < 0 ? end : Math.min(i, end)
+export const isColumnNumbers = (row: string[]) =>
+  row.length > 1 && row.every((c, k) => c.trim() === String(k + 1))
+
+const numbered = (row: string[]) => /^\d+\.?$/.test((row[0] ?? '').trim()) && !isColumnNumbers(row)
+
+export function firstDataRow(rows: Table, end: number, start = 0) {
+  while (start < end && !numbered(rows[start])) start++
+  return start
+}
+
+/** Shared source ranges keep OCR cells and search records on the same rows. */
+export function sectionParts({ rows, spanRows }: Extract<Item, { kind: 't' }>) {
+  const breaks = [...spanRows].filter((i) => isSectionRow(rows[i]?.[0] ?? '')).sort((a, b) => a - b)
+  if (!breaks.length) return []
+  let headerStart = 0
+  let headerEnd = firstDataRow(rows, breaks[0])
+  const parts = []
+  if (headerEnd < breaks[0]) {
+    parts.push({ title: '', headerStart, headerEnd, start: headerEnd, end: breaks[0] })
+  }
+  for (const [i, b] of breaks.entries()) {
+    let start = b + 1
+    const end = breaks[i + 1] ?? rows.length
+    // A section can introduce its own header, shared until the next explicit one.
+    if (start < end && (/^stt$/i.test(rows[start][0]?.trim()) || isColumnNumbers(rows[start]))) {
+      headerStart = start
+      headerEnd = firstDataRow(rows, end, start)
+      // Without a numbered boundary, only the explicit header is certain.
+      if (headerEnd === end) {
+        headerEnd = start + 1
+        if (headerEnd < end && isColumnNumbers(rows[headerEnd])) headerEnd++
+      }
+      start = headerEnd
+    }
+    parts.push({ title: rows[b][0], headerStart, headerEnd, start, end })
+  }
+  return parts
 }
 
 /** Parse document.xml into sections. A table belongs to the nearest heading above it. */
@@ -185,10 +218,11 @@ export function buildSections(items: Item[]): Section[] {
     while (section.confs.length <= index) section.confs.push([])
     return section.confs[index]
   }
-  const addTable = (t: Table, c?: TableConfs) => {
+  let pendingHeader: Table | undefined
+  const addTable = (t: Table, c?: TableConfs, minRows = 2) => {
     const prev = current?.tables.at(-1)
     // table split across pages: no header, first cell is a row number, same width → continue previous
-    if (current && prev && t.length && /^\d+\.?$/.test(t[0][0]) && t[0].length === prev[0].length) {
+    if (current && prev && t.length && numbered(t[0]) && t[0].length === prev[0].length) {
       const index = current.tables.length - 1
       if (c || current.confs?.[index]) {
         const prevC = tableConfs(current, index)
@@ -199,17 +233,18 @@ export function buildSections(items: Item[]): Section[] {
       return
     }
     // a real data table has a header plus at least one row; 1-row tables are letterheads/signatures
-    if (t.length < 2) return
+    if (t.length < minRows) return
     if (!current) {
       if (hasHeadings) return // tables above the first heading: letterhead (cơ quan / quốc hiệu)
       open(lastPara.length <= 120 ? lastPara : '')
     }
-    current!.tables.push(t)
+    current!.tables.push(t.slice())
     if (c) tableConfs(current!, current!.tables.length - 1).push(...c)
   }
 
   for (const it of items) {
     if (it.kind === 'h') {
+      pendingHeader = undefined
       open(it.h.title, it.h.level)
       continue
     }
@@ -217,43 +252,40 @@ export function buildSections(items: Item[]): Section[] {
       if (it.text) lastPara = it.text
       continue
     }
-    // table: split at full-width section rows ("I. HÌNH SỰ" merged row)
-    const breaks = [...it.spanRows].filter((r) => isSectionRow(it.rows[r][0]))
-    if (!breaks.length) {
-      addTable(it.rows, it.confs)
+    const parts = sectionParts(it)
+    const pending = pendingHeader
+    pendingHeader = undefined
+    if (!parts.length) {
+      if (pending && it.rows.length && numbered(it.rows[0]) && (!pending.length || pending[0].length === it.rows[0].length)) {
+        addTable([...pending, ...it.rows], it.confs && [...pending.map(() => []), ...it.confs], 1)
+      } else {
+        addTable(it.rows, it.confs)
+      }
       continue
     }
-    let dataStart = firstDataRow(it.rows, breaks[0])
-    let header = it.rows.slice(0, dataStart)
-    let headerC = it.confs?.slice(0, dataStart)
-    if (!dataStart && breaks[0]) {
-      const prev = (current as Section | null)?.tables.at(-1)
-      if (prev && prev[0].length === it.rows[0].length) {
-        // page-split table: its header is on the previous page
-        const n = firstDataRow(prev, prev.length)
-        header = prev.slice(0, n < prev.length ? n : 1)
+    const prev = (current as Section | null)?.tables.at(-1)
+    const n = prev ? firstDataRow(prev, prev.length) : 0
+    const previous = pending ?? (prev && prev.slice(0, n === prev.length ? 1 : n))
+    for (const { title, headerStart, headerEnd, start, end } of parts) {
+      if (title) open(title)
+      else if (!current) open(lastPara.length <= 120 ? lastPara : '')
+      const hasNumber = start < end && numbered(it.rows[start])
+      let header = it.rows.slice(headerStart, headerEnd)
+      let headerC = it.confs?.slice(headerStart, headerEnd)
+      if ((title || pending) && !header.length && (hasNumber || start === end) && previous?.[0]?.length === it.rows[0].length) {
+        header = previous
         headerC = header.map(() => [])
-      } else {
-        // shortcut: no header anywhere, rows above the first section row are treated as header; revisit with a real sample
-        dataStart = breaks[0]
-        header = it.rows.slice(0, dataStart)
-        headerC = it.confs?.slice(0, dataStart)
       }
-    }
-    if (dataStart < breaks[0]) {
-      // cases above the first section row belong to the section already open
-      if (!current) open(lastPara.length <= 120 ? lastPara : '')
-      addTable(it.rows.slice(0, breaks[0]), it.confs?.slice(0, breaks[0]))
-    }
-    // header rows are repeated in each piece
-    breaks.forEach((b, i) => {
-      const end = breaks[i + 1] ?? it.rows.length
-      open(it.rows[b][0])
+      if (start === end) {
+        if (end === it.rows.length) pendingHeader = header
+        continue
+      }
       addTable(
-        [...header, ...it.rows.slice(b + 1, end)],
-        it.confs ? [...(headerC ?? []), ...it.confs.slice(b + 1, end)] : undefined,
+        [...header, ...it.rows.slice(start, end)],
+        it.confs && [...(headerC ?? []), ...it.confs.slice(start, end)],
+        hasNumber ? 1 : 2,
       )
-    })
+    }
   }
 
   // Headings without tables are dropped, except siblings of table headings

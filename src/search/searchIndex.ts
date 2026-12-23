@@ -1,4 +1,4 @@
-import { ARABIC, firstDataRow, fold, ROMAN, type Item, type Section, type Table } from '../docx/parseDocx'
+import { fold, isColumnNumbers, sectionParts, type Item, type Section, type Table } from '../docx/parseDocx'
 import { headerCount } from '../excel/xlsx'
 import { COURT_REPORT, detectRoles, type Template } from '../report/template'
 
@@ -248,10 +248,6 @@ function findRangesInCell(text: string, terms: QueryTerm[]): TextRange[] {
 
 const cleanTitle = (s: string) => s.replace(/\s+/g, ' ').replace(/[\s:]+$/, '').trim()
 const isFilledRow = (row: string[]) => row.some((c) => c.trim())
-const isSectionRow = (text: string) =>
-  ROMAN.test(text) ||
-  ARABIC.test(text) ||
-  (/\p{L}/u.test(text) && text === text.toLocaleUpperCase('vi') && text.length <= 80)
 
 function buildColHeaders(headerRows: string[][], width: number): string[] {
   if (!headerRows.length) return Array.from({ length: width }, (_, c) => `Cột ${c + 1}`)
@@ -405,13 +401,13 @@ export function indexFile(
       }
 
       if (item.kind === 'p') {
-        lastTableMeta = null
-        lastTableWidth = 0
         const text = item.text.trim()
         if (!text) {
           flushPara()
           continue
         }
+        lastTableMeta = null
+        lastTableWidth = 0
         pendingPara.push(text)
         if (!item.joinNext) flushPara()
         continue
@@ -423,20 +419,16 @@ export function indexFile(
       const width = Math.max(0, ...rows.map((r) => r.length))
       if (!width) continue
 
-      const breaks = [...item.spanRows].filter((r) => r >= 0 && r < rows.length && isSectionRow(rows[r][0] ?? '')).sort((a, b) => a - b)
-      if (breaks.length) {
-        const firstData = firstDataRow(rows, breaks[0])
-        const prevMeta = !firstData && breaks[0] && lastTableWidth === width ? lastTableMeta : null
-        const dataStart = prevMeta ? 0 : firstData || Math.max(1, breaks[0])
-        const meta: ReturnType<typeof prepareTableMeta> = prevMeta ?? prepareTableMeta(rows.slice(0, dataStart), width)
-        lastTableMeta = meta
-        lastTableWidth = width
-        addTableRows(rows.slice(dataStart, breaks[0]), meta.rawHeader, meta.colHeaders, meta.sttCol, meta.caseNoCol, currentSection)
-        for (let b = 0; b < breaks.length; b++) {
-          const secTitle = cleanTitle(rows[breaks[b]][0] ?? '')
-          if (secTitle) currentSection = secTitle
-          const start = breaks[b] + 1
-          const end = breaks[b + 1] ?? rows.length
+      const parts = sectionParts(item)
+      if (parts.length) {
+        for (const { title, headerStart, headerEnd, start, end } of parts) {
+          if (title) currentSection = cleanTitle(title)
+          const meta: ReturnType<typeof prepareTableMeta> =
+            headerStart === headerEnd && lastTableMeta && lastTableWidth === width
+              ? lastTableMeta
+              : prepareTableMeta(rows.slice(headerStart, headerEnd), width)
+          lastTableMeta = meta
+          lastTableWidth = width
           addTableRows(rows.slice(start, end), meta.rawHeader, meta.colHeaders, meta.sttCol, meta.caseNoCol, currentSection)
         }
         continue
@@ -447,7 +439,8 @@ export function indexFile(
       if (continuesPrev && lastTableMeta) {
         addTableRows(rows, lastTableMeta.rawHeader, lastTableMeta.colHeaders, lastTableMeta.sttCol, lastTableMeta.caseNoCol, currentSection)
       } else {
-        const hCount = Math.max(1, Math.min(rows.length, item.headerCount ?? headerCount(rows)))
+        let hCount = Math.max(1, Math.min(rows.length, item.headerCount ?? headerCount(rows)))
+        if (hCount < rows.length && isColumnNumbers(rows[hCount])) hCount++
         const headerRows = rows.slice(0, hCount)
         const meta = prepareTableMeta(headerRows, width)
         lastTableMeta = meta

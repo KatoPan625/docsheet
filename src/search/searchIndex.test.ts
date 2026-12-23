@@ -10,6 +10,44 @@ function sliceHighlights(text: string, ranges: { start: number; end: number }[])
 }
 
 describe('searchIndex', () => {
+  it('keeps the shared header across a blank paragraph at a page break', () => {
+    const header = [['STT', 'Số thụ lý']]
+    const index = createSearchIndex([{ path: 'an.docx', kind: 'items', items: [
+      { kind: 't', rows: [...header, ['I. MỘT', '']], spanRows: new Set([1]) },
+      { kind: 'p', text: '' },
+      { kind: 't', rows: [['1', '921/ZZ']], spanRows: new Set() },
+    ] }])
+    expect(index.files[0].records.map(r => r.cells)).toEqual([['1', '921/ZZ']])
+  })
+
+  it('keeps column numbers in the header on the page preceding a section', () => {
+    const header = [['STT', 'Số thụ lý'], ['1', '2']]
+    const index = createSearchIndex([{ path: 'an.docx', kind: 'items', items: [
+      { kind: 't', rows: [...header, ['1', '914/ZZ']], spanRows: new Set() },
+      { kind: 't', rows: [['II. HAI', ''], ['2', '915/ZZ']], spanRows: new Set([0]) },
+    ] }])
+    expect(index.files[0].records.map(r => [r.cells[1], r.rawHeader])).toEqual([['914/ZZ', header], ['915/ZZ', header]])
+  })
+
+  it('indexes only cases under a shared header following a merged title', () => {
+    const header = [['STT', 'Số thụ lý'], ['', 'Ngày'], ['1', '2']]
+    const rows = [['I. MỘT', ''], ...header, ['1', '901/ZZ'], ['II. HAI', ''], ['III. BA', ''], ['2', '902/ZZ']]
+    const index = createSearchIndex([{ path: 'an.docx', kind: 'items', items: [
+      { kind: 't', rows, spanRows: new Set([0, 5, 6]) },
+    ] }])
+    expect(index.files[0].records.map(r => [r.section, r.cells, r.rawHeader])).toEqual([
+      ['I. MỘT', rows[4], header], ['III. BA', rows[7], header],
+    ])
+  })
+
+  it('retains the previous header across an empty section at the page boundary', () => {
+    const header = [['STT', 'Số thụ lý']]
+    const index = createSearchIndex([{ path: 'an.docx', kind: 'items', items: [
+      { kind: 't', rows: [...header, ['1', '909/ZZ']], spanRows: new Set() },
+      { kind: 't', rows: [['I. MỘT', ''], ['II. HAI', ''], ['2', '910/ZZ']], spanRows: new Set([0, 1]) },
+    ] }])
+    expect(index.files[0].records.map(r => r.rawHeader)).toEqual([header, header])
+  })
   it('keeps numbered rows before the first merged section heading', () => {
     const items: Item[] = [
       { kind: 'h', h: { level: 1, title: 'I. Hình sự' } },
@@ -39,6 +77,16 @@ describe('searchIndex', () => {
       ['I. HÌNH SỰ', '15/2026/TLST-HS', 'Số thụ lý'],
       ['II. DÂN SỰ', '13/2026/TLST-DS', 'Số thụ lý'],
     ])
+  })
+
+  it('indexes section tables that have no header row, or only one on the previous page', () => {
+    const second = { kind: 't' as const, rows: [['II. DÂN SỰ', ''], ['2', '13/2026/TLST-DS']], spanRows: new Set([0]) }
+    const records = (items: Item[]) => createSearchIndex([{ path: 'an.docx', kind: 'items', items }]).files[0].records.map((r) => [r.section, r.cells[1], r.colHeaders[1]])
+    expect(records([{ kind: 't', rows: [['1', '12/2026/TLST-HS'], ['II. DÂN SỰ', ''], ['2', '13/2026/TLST-DS']], spanRows: new Set([1]) }])).toEqual([
+      ['', '12/2026/TLST-HS', 'Cột 2'],
+      ['II. DÂN SỰ', '13/2026/TLST-DS', 'Cột 2'],
+    ])
+    expect(records([{ kind: 't', rows: [['STT', 'Số thụ lý'], ['1', '12/2026/TLST-HS']], spanRows: new Set() }, second]).at(-1)).toEqual(['II. DÂN SỰ', '13/2026/TLST-DS', 'Số thụ lý'])
   })
 
   it('does not index a column-number row above the first merged section heading', () => {

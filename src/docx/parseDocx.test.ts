@@ -17,7 +17,77 @@ it('aligns OCR metadata when a text table continues on a scanned page', () => {
 
 describe('rows above the first merged section row', () => {
   const H = ['STT', 'Số thụ lý']
+  it('does not repeat unnumbered cases from a previous table as headers', () => {
+    const sections = buildSections([
+      { kind: 't', rows: [H, ['', '916/ZZ']], spanRows: new Set() },
+      { kind: 't', rows: [['II. HAI', ''], ['2', '917/ZZ']], spanRows: new Set([0]) },
+    ])
+    expect(sections[1].tables).toEqual([[H, ['2', '917/ZZ']]])
+  })
+
+  it('keeps unnumbered data below STT when no numbered row disambiguates the header', () => {
+    const rows = [['I. MỘT', ''], H, ['', '918/ZZ']]
+    expect(buildSections([{ kind: 't', rows, spanRows: new Set([0]) }])[0]?.tables).toEqual([rows.slice(1)])
+  })
+
+  it('applies a pending header to cases both before and after the next title', () => {
+    const sections = buildSections([
+      { kind: 't', rows: [H, ['I. MỘT', '']], spanRows: new Set([1]) },
+      { kind: 't', rows: [['1', '919/ZZ'], ['II. HAI', ''], ['2', '920/ZZ']], spanRows: new Set([1]) },
+    ])
+    expect(sections.map(s => s.tables)).toEqual([[[H, ['1', '919/ZZ']]], [[H, ['2', '920/ZZ']]]])
+  })
+
+  it('keeps a single shared header after the first title before any paragraph heading', () => {
+    const rows = [['I. MỘT', ''], H, ['1', '911/ZZ'], ['II. HAI', ''], ['2', '912/ZZ']]
+    const sections = buildSections([
+      { kind: 't', rows, spanRows: new Set([3, 0]) },
+      { kind: 'h', h: { title: 'III. Khác', level: 1 } },
+    ])
+    expect(sections.map(s => s.tables)).toEqual([[[H, rows[2]]], [[H, rows[4]]]])
+  })
+
+  it('preserves a one-line header across a page ending at a title', () => {
+    const sections = buildSections([
+      { kind: 't', rows: [H, ['I. MỘT', '']], spanRows: new Set([1]) },
+      { kind: 't', rows: [['1', '913/ZZ']], spanRows: new Set() },
+    ])
+    expect(sections.map(s => s.tables)).toEqual([[[H, ['1', '913/ZZ']]]])
+  })
   const cell = (conf: number) => ({ conf, src: [{ page: 1, x: 10, y: 20, w: 50, h: 15 }] })
+
+  it('shares a header below a section title, skipping empty sections and preserving OCR offsets', () => {
+    const rows = [['I. MỘT', ''], H, ['', 'Ngày'], ['1', '2'], ['1', '901/ZZ'], ['II. HAI', ''], ['III. BA', ''], ['2', '902/ZZ']]
+    const sections = buildSections([{ kind: 't', rows, spanRows: new Set([0, 5, 6]), confs: rows.map((_, i) => [cell(i)]) }])
+    expect(sections.map(s => s.tables)).toEqual([[rows.slice(1, 5)], [[...rows.slice(1, 4), rows[7]]]])
+    expect(sections.map(s => s.confs?.[0].map(r => r[0]?.conf))).toEqual([[1, 2, 3, 4], [1, 2, 3, 7]])
+  })
+
+  it('keeps a single case after consecutive titles without borrowing a different width', () => {
+    const sections = buildSections([
+      { kind: 't', rows: [[...H, 'Mã'], ['1', '903/ZZ', 'X']], spanRows: new Set() },
+      { kind: 't', rows: [['I. MỘT', ''], ['II. HAI', ''], ['2', '904/ZZ']], spanRows: new Set([0, 1]) },
+    ])
+    expect(sections.map(s => s.tables[0].at(-1))).toEqual([['1', '903/ZZ', 'X'], ['2', '904/ZZ']])
+  })
+
+  it('does not emit a multi-line header alone when the last section continues on another page', () => {
+    const rows = [H, ['1', '2'], ['I. MỘT', ''], ['II. HAI', '']]
+    const sections = buildSections([
+      { kind: 't', rows, spanRows: new Set([2, 3]) },
+      { kind: 't', rows: [['1', '905/ZZ']], spanRows: new Set() },
+    ])
+    expect(sections.map(s => s.tables)).toEqual([[[H, ['1', '2'], ['1', '905/ZZ']]]])
+  })
+
+  it('does not append a continuation to the input and duplicate it on the next pass', () => {
+    const rows = [H, ['1', '906/ZZ']]
+    buildSections([
+      { kind: 't', rows, spanRows: new Set() },
+      { kind: 't', rows: [['2', '907/ZZ'], ['II. HAI', ''], ['3', '908/ZZ']], spanRows: new Set([1]) },
+    ])
+    expect(rows).toHaveLength(2)
+  })
 
   it('stay in the section above instead of repeating in every section below', () => {
     const rows = [H, ['1', '12/2026/TLST-HS'], ['II. DÂN SỰ', ''], ['2', '13/2026/TLST-DS'], ['III. HÀNH CHÍNH', ''], ['3', '14/2026/TLST-HC']]
@@ -54,6 +124,25 @@ describe('rows above the first merged section row', () => {
       ['I. HÌNH SỰ', [[H, ['1', '12/2026/TLST-HS'], ['2', '15/2026/TLST-HS']]]],
       ['II. DÂN SỰ', [[H, ['3', '13/2026/TLST-DS']]]],
     ])
+  })
+
+  it('are neither repeated nor lost when no table has a header', () => {
+    const s = buildSections([
+      { kind: 'p', text: 'Danh sách án' },
+      { kind: 't', rows: [['1', '12/2026/TLST-HS'], ['II. DÂN SỰ', ''], ['2', '13/2026/TLST-DS']], spanRows: new Set([1]) },
+    ])
+    expect(s.map((x) => [x.title, x.tables])).toEqual([
+      ['Danh sách án', [[['1', '12/2026/TLST-HS']]]],
+      ['II. DÂN SỰ', [[['2', '13/2026/TLST-DS']]]],
+    ])
+  })
+
+  it('reuse the previous header when the page breaks right before a section row', () => {
+    const s = buildSections([
+      { kind: 't', rows: [H, ['I. HÌNH SỰ', ''], ['1', '12/2026/TLST-HS']], spanRows: new Set([1]) },
+      { kind: 't', rows: [['II. DÂN SỰ', ''], ['2', '13/2026/TLST-DS']], spanRows: new Set([0]) },
+    ])
+    expect(s[1]).toEqual({ title: 'II. DÂN SỰ', tables: [[H, ['2', '13/2026/TLST-DS']]] })
   })
 
   it('keep a column-number row in the repeated header', () => {
