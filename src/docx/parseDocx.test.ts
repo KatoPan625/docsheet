@@ -15,6 +15,54 @@ it('aligns OCR metadata when a text table continues on a scanned page', () => {
   expect(section.confs?.[0][2][1]).toEqual(cell)
 })
 
+describe('rows above the first merged section row', () => {
+  const H = ['STT', 'Số thụ lý']
+  const cell = (conf: number) => ({ conf, src: [{ page: 1, x: 10, y: 20, w: 50, h: 15 }] })
+
+  it('stay in the section above instead of repeating in every section below', () => {
+    const rows = [H, ['1', '12/2026/TLST-HS'], ['II. DÂN SỰ', ''], ['2', '13/2026/TLST-DS'], ['III. HÀNH CHÍNH', ''], ['3', '14/2026/TLST-HC']]
+    const s = buildSections([
+      { kind: 'h', h: { level: 1, title: 'I. Hình sự' } },
+      { kind: 't', rows, spanRows: new Set([2, 4]), confs: rows.map((_, i) => [undefined, cell(i)]) },
+    ])
+    expect(s.map((x) => [x.title, x.tables])).toEqual([
+      ['I. Hình sự', [[H, rows[1]]]],
+      ['II. DÂN SỰ', [[H, rows[3]]]],
+      ['III. HÀNH CHÍNH', [[H, rows[5]]]],
+    ])
+    expect(s.map((x) => x.confs?.[0].map((r) => r[1]?.conf))).toEqual([[0, 1], [0, 3], [0, 5]])
+  })
+
+  it('are kept when the table comes before the first heading', () => {
+    const s = buildSections([
+      { kind: 'p', text: 'Danh sách án' },
+      { kind: 't', rows: [H, ['1', '12/2026/TLST-HS'], ['II. DÂN SỰ', ''], ['2', '13/2026/TLST-DS']], spanRows: new Set([2]) },
+      { kind: 'h', h: { level: 1, title: 'III. Khác' } },
+    ])
+    expect(s.map((x) => [x.title, x.tables[0].slice(1)])).toEqual([
+      ['Danh sách án', [['1', '12/2026/TLST-HS']]],
+      ['II. DÂN SỰ', [['2', '13/2026/TLST-DS']]],
+    ])
+  })
+
+  it('continue the previous table, whose header is reused, when a table is split across pages', () => {
+    const s = buildSections([
+      { kind: 't', rows: [H, ['I. HÌNH SỰ', ''], ['1', '12/2026/TLST-HS']], spanRows: new Set([1]) },
+      { kind: 't', rows: [['2', '15/2026/TLST-HS'], ['II. DÂN SỰ', ''], ['3', '13/2026/TLST-DS']], spanRows: new Set([1]) },
+    ])
+    expect(s.map((x) => [x.title, x.tables])).toEqual([
+      ['I. HÌNH SỰ', [[H, ['1', '12/2026/TLST-HS'], ['2', '15/2026/TLST-HS']]]],
+      ['II. DÂN SỰ', [[H, ['3', '13/2026/TLST-DS']]]],
+    ])
+  })
+
+  it('keep a column-number row in the repeated header', () => {
+    const rows = [H, ['1', '2'], ['I. HÌNH SỰ', ''], ['1', '12/2026/TLST-HS']]
+    const s = buildSections([{ kind: 't', rows, spanRows: new Set([2]) }])
+    expect(s.map((x) => x.tables)).toEqual([[[H, ['1', '2'], ['1', '12/2026/TLST-HS']]]])
+  })
+})
+
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 const doc = (body: string) => `<?xml version="1.0"?><w:document ${W}><w:body>${body}</w:body></w:document>`
 const p = (t: string, bold = false) =>

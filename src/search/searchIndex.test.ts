@@ -10,6 +10,54 @@ function sliceHighlights(text: string, ranges: { start: number; end: number }[])
 }
 
 describe('searchIndex', () => {
+  it('keeps numbered rows before the first merged section heading', () => {
+    const items: Item[] = [
+      { kind: 'h', h: { level: 1, title: 'I. Hình sự' } },
+      {
+        kind: 't',
+        rows: [
+          ['STT', 'Số thụ lý'],
+          ['1', '12/2026/TLST-HS'],
+          ['II. DÂN SỰ', ''],
+          ['2', '13/2026/TLST-DS'],
+        ],
+        spanRows: new Set([2]),
+      },
+    ]
+    const index = createSearchIndex([{ path: 'an.docx', kind: 'items', items }])
+    expect(search(index, '12/2026/TLST-HS').hits.map((h) => h.section)).toEqual(['I. Hình sự'])
+    expect(search(index, '13/2026').hits[0].matchedCells[0].header).toBe('Số thụ lý')
+  })
+
+  it('indexes rows above a merged section heading when the table continues from the previous page', () => {
+    const index = createSearchIndex([{ path: 'an.docx', kind: 'items', items: [
+      { kind: 't', rows: [['STT', 'Số thụ lý'], ['I. HÌNH SỰ', ''], ['1', '12/2026/TLST-HS']], spanRows: new Set([1]) },
+      { kind: 't', rows: [['2', '15/2026/TLST-HS'], ['II. DÂN SỰ', ''], ['3', '13/2026/TLST-DS']], spanRows: new Set([1]) },
+    ] }])
+    expect(index.files[0].records.map((r) => [r.section, r.cells[1], r.colHeaders[1]])).toEqual([
+      ['I. HÌNH SỰ', '12/2026/TLST-HS', 'Số thụ lý'],
+      ['I. HÌNH SỰ', '15/2026/TLST-HS', 'Số thụ lý'],
+      ['II. DÂN SỰ', '13/2026/TLST-DS', 'Số thụ lý'],
+    ])
+  })
+
+  it('does not index a column-number row above the first merged section heading', () => {
+    const rows = [['STT', 'Số thụ lý'], ['1', '2'], ['I. HÌNH SỰ', ''], ['1', '12/2026/TLST-HS']]
+    const index = createSearchIndex([{ path: 'an.docx', kind: 'items', items: [{ kind: 't', rows, spanRows: new Set([2]) }] }])
+    expect(index.files[0].records.map((r) => r.cells)).toEqual([['1', '12/2026/TLST-HS']])
+  })
+
+  it('matches whole numbers at the edges of quoted phrases', () => {
+    const items: Item[] = [
+      { kind: 'p', text: 'Số 12 ngày 07/03/2026' },
+      { kind: 'p', text: 'Số 123 ngày 08/03/2026' },
+      { kind: 'p', text: 'Số 112 ngày 09/03/2026' },
+    ]
+    const index = createSearchIndex([{ path: 'so.docx', kind: 'items', items }])
+    expect(search(index, '"Số 12"').total).toBe(1)
+    expect(search(index, '"12 ngày"').total).toBe(1)
+  })
+
   it('indexes table rows and paragraphs from Item[], excludes column headers, joins joinNext paragraphs, and splits spanRows', () => {
     const items: Item[] = [
       { kind: 'h', h: { level: 1, title: 'I. Hình sự' } },

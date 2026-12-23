@@ -134,6 +134,12 @@ const isSectionRow = (text: string) =>
   ARABIC.test(text) ||
   (/\p{L}/u.test(text) && text === text.toLocaleUpperCase('vi') && text.length <= 80)
 
+/** Index of the first numbered data row before `end`, or `end`. A "1 | 2 | 3" column-number row is still header. */
+export function firstDataRow(rows: Table, end: number): number {
+  const i = rows.findIndex((r) => /^\d+\.?$/.test((r[0] ?? '').trim()) && r.some((c, k) => c.trim() !== String(k + 1)))
+  return i < 0 ? end : Math.min(i, end)
+}
+
 /** Parse document.xml into sections. A table belongs to the nearest heading above it. */
 export function parseDocumentXml(xml: string): Section[] {
   return buildSections(documentXmlToItems(xml))
@@ -217,9 +223,29 @@ export function buildSections(items: Item[]): Section[] {
       addTable(it.rows, it.confs)
       continue
     }
-    const header = it.rows.slice(0, breaks[0])
-    const headerC = it.confs?.slice(0, breaks[0])
-    // header rows above the first section row are repeated in each piece
+    let dataStart = firstDataRow(it.rows, breaks[0])
+    let header = it.rows.slice(0, dataStart)
+    let headerC = it.confs?.slice(0, dataStart)
+    if (!dataStart && breaks[0]) {
+      const prev = (current as Section | null)?.tables.at(-1)
+      if (prev && prev[0].length === it.rows[0].length) {
+        // page-split table: its header is on the previous page
+        const n = firstDataRow(prev, prev.length)
+        header = prev.slice(0, n < prev.length ? n : 1)
+        headerC = header.map(() => [])
+      } else {
+        // shortcut: no header anywhere, rows above the first section row are treated as header; revisit with a real sample
+        dataStart = breaks[0]
+        header = it.rows.slice(0, dataStart)
+        headerC = it.confs?.slice(0, dataStart)
+      }
+    }
+    if (dataStart < breaks[0]) {
+      // cases above the first section row belong to the section already open
+      if (!current) open(lastPara.length <= 120 ? lastPara : '')
+      addTable(it.rows.slice(0, breaks[0]), it.confs?.slice(0, breaks[0]))
+    }
+    // header rows are repeated in each piece
     breaks.forEach((b, i) => {
       const end = breaks[i + 1] ?? it.rows.length
       open(it.rows[b][0])

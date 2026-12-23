@@ -1,4 +1,4 @@
-import { ARABIC, fold, ROMAN, type Item, type Section, type Table } from '../docx/parseDocx'
+import { ARABIC, firstDataRow, fold, ROMAN, type Item, type Section, type Table } from '../docx/parseDocx'
 import { headerCount } from '../excel/xlsx'
 import { COURT_REPORT, detectRoles, type Template } from '../report/template'
 
@@ -169,14 +169,14 @@ export function parseQuery(rawQuery: string): QueryTerm[] {
     const key = `${quoted ? '1' : '0'}\0${folded}\0${accented}`
     if (seen.has(key)) return
     seen.add(key)
-    const numeric = isNumericLike(folded)
+    const words = quoted ? folded.split(' ') : [folded]
     terms.push({
       raw: raw.trim(),
       folded,
       accented,
       quoted,
-      numericStart: numeric,
-      numericEnd: numeric && isDigitAt(folded, folded.length - 1),
+      numericStart: isNumericLike(words[0]),
+      numericEnd: isNumericLike(words[words.length - 1]) && isDigitAt(folded, folded.length - 1),
     })
   }
 
@@ -425,10 +425,13 @@ export function indexFile(
 
       const breaks = [...item.spanRows].filter((r) => r >= 0 && r < rows.length && isSectionRow(rows[r][0] ?? '')).sort((a, b) => a - b)
       if (breaks.length) {
-        const headerRows = rows.slice(0, Math.max(1, breaks[0]))
-        const meta = prepareTableMeta(headerRows, width)
+        const firstData = firstDataRow(rows, breaks[0])
+        const prevMeta = !firstData && breaks[0] && lastTableWidth === width ? lastTableMeta : null
+        const dataStart = prevMeta ? 0 : firstData || Math.max(1, breaks[0])
+        const meta: ReturnType<typeof prepareTableMeta> = prevMeta ?? prepareTableMeta(rows.slice(0, dataStart), width)
         lastTableMeta = meta
         lastTableWidth = width
+        addTableRows(rows.slice(dataStart, breaks[0]), meta.rawHeader, meta.colHeaders, meta.sttCol, meta.caseNoCol, currentSection)
         for (let b = 0; b < breaks.length; b++) {
           const secTitle = cleanTitle(rows[breaks[b]][0] ?? '')
           if (secTitle) currentSection = secTitle

@@ -1,4 +1,5 @@
 import type { TableConfs, ReportInfo, Section, Table } from '../docx/parseDocx'
+import { detectRoles } from '../report/template'
 
 export interface SourceFile {
   name: string
@@ -24,6 +25,7 @@ export interface Group {
 
 const isNum = (s: string) => /^\d+\.?$/.test(s.trim())
 const norm = (s: string) => s.normalize('NFC').replace(/\s+/g, ' ').trim().toLocaleLowerCase('vi')
+const headerKey = (header: Table) => header.map((r) => norm(r.join('|'))).join('\n')
 
 /** "Danh sách … 15/12/2026: Không có." and "2. Danh sách … 15/12/2026" → same key. */
 export const sectionKey = (title: string) =>
@@ -57,11 +59,13 @@ export function groupFiles(files: SourceFile[]): { groups: Group[]; warnings: st
         const { header, data } = splitTable(t)
         const dataConfs = s.confs?.[ti]?.slice(header.length)
         if (!g.header && header.length) g.header = header
-        else if (g.header && header.length && norm(header[0].join('|')) !== norm(g.header[0].join('|')))
+        else if (g.header && header.length && headerKey(header) !== headerKey(g.header))
           warnings.push(`${f.name}: cột của mục "${g.title}" khác file đầu tiên — kiểm tra lại sheet gộp`)
+        const { caseNo } = detectRoles(header.length ? header : g.header ?? [])
         data.forEach((r, ri) => {
-          // template placeholder ("0", or only STT / only the judge's name filled): not a case
-          if (r.slice(1).filter((c) => c.trim()).length < 2) return
+          // template placeholder ("0", "...", or only STT / only the judge's name filled): not a case
+          const hasCaseNo = /[1-9]\d*\s*\/\s*\d/.test(r[caseNo] ?? '')
+          if (!hasCaseNo && r.slice(1).filter((c) => c.trim()).length < 2) return
           const rowConfs = dataConfs?.[ri]
           const origin = { file: fi, section: si, table: ti, row: header.length + ri }
           g.rows.push({ cells: r, confs: rowConfs, origin, file, info: f.info ?? {} })
