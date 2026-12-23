@@ -1,5 +1,6 @@
 import JSZip from 'jszip'
 import type { Item, WordColumns } from './parseDocx'
+import { fitWords, wordWidth } from '../excel/textWidth'
 import { headerCount, headerMerges, type Merge } from '../excel/xlsx'
 
 const mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
@@ -69,6 +70,12 @@ function paragraph(text: string, options: CellStyle & {
   return `<w:p><w:pPr>${style}${keep}${spacing}${indent}${align}${mark}</w:pPr><w:r>${format}${content}</w:r></w:p>`
 }
 
+// A group title such as "THẨM PHÁN …" below the heading is not repeated on every page.
+function defaultHeaders(rows: string[][], spanRows: Set<number>) {
+  const group = rows.findIndex((_, i) => i > 0 && spanRows.has(i) && !spanRows.has(i - 1))
+  return Math.min(headerCount(rows), group > 0 ? group : Infinity)
+}
+
 function table(data: WordTable | WordColumns, width: number) {
   const pair = 'fraction' in data ? data : undefined
   const { rows, spanRows, widths } = 'rows' in data ? data : {
@@ -77,6 +84,11 @@ function table(data: WordTable | WordColumns, width: number) {
   const count = rows.reduce((n, row) => Math.max(n, row.length), widths?.length ?? 0)
   if (!count || !rows.length) return ''
   const weights = Array.from({ length: count }, (_, i) => widths?.[i] || 1)
+  // Text here is size 13, often larger than in the source: widen the columns whose words or dates would be cut.
+  if (!pair && !('styles' in data) && !('fontSize' in data)) {
+    const words = weights.map((_, c) => rows.reduce((max, r, i) => (spanRows.has(i) ? max : Math.max(max, wordWidth(r[c] ?? ''))), 0))
+    fitWords(weights, words.map((w) => w && w + 7), width / 20)
+  }
   const total = weights.reduce((a, b) => a + b)
   let sum = 0
   let edge = 0
@@ -91,7 +103,7 @@ function table(data: WordTable | WordColumns, width: number) {
   const fontSize = 'rows' in data ? data.fontSize : undefined
   const borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV']
     .map(side => `<w:${side} w:val="${pair || formats ? 'nil' : 'single'}" w:sz="4"/>`).join('')
-  const headers = 'rows' in data ? data.headerCount ?? headerCount(rows) : 0
+  const headers = 'rows' in data ? data.headerCount ?? defaultHeaders(rows, spanRows) : 0
   const headerRows = Array.from({ length: headers }, (_, i) => i).filter(i => !spanRows.has(i))
   const explicit = 'rows' in data ? data.merges : undefined
   const merges = explicit ?? headerMerges({ name: '', rows, headerRows })
@@ -115,7 +127,7 @@ function table(data: WordTable | WordColumns, width: number) {
       const style = formats?.[i]?.[c]
       const content = pair
         ? (c ? pair.right : pair.left).map(l => paragraph(l.text, { bold: l.bold, center: true, cell: true })).join('')
-        : paragraph(row[c] ?? '', formats ? { ...style, cell: true, fontSize, keepNext: 'rows' in data && data.keepNext?.has(i) } : { bold: header, center: header, cell: true })
+        : paragraph(row[c] ?? '', formats ? { ...style, cell: true, fontSize, keepNext: 'rows' in data && data.keepNext?.has(i) } : { bold: header, center: header, cell: true, fontSize })
       return `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${horizontal}${vertical}${cellProperties(style)}</w:tcPr>${content}</w:tc>`
     }).join('')
     return `<w:tr><w:trPr><w:cantSplit/>${header ? '<w:tblHeader/>' : ''}</w:trPr>${cells}</w:tr>`
@@ -178,7 +190,7 @@ function sectionXml({ items, paper: { width = 595.28, height = 841.89, margins }
   return `${content}<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr>${properties}</w:pPr></w:p>`
 }
 
-export async function itemsToDocx(items: Item[], paper: Paper = {}): Promise<Blob> {
+export async function itemsToDocx(items: (Item | WordTable)[], paper: Paper = {}): Promise<Blob> {
   return sectionsToDocx([{ items, paper }])
 }
 

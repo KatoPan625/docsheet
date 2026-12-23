@@ -28,3 +28,14 @@ it.each(['tháng 12/2026', 'tháng 12 năm 2026', 'quý 4/2026', 'quý IV năm 2
 it('identifies the period missing a case number column', () => {
   expect(() => comparePeriods([group('A')], [{ ...group('B'), header: [['STT']] }])).toThrow(/Kỳ sau.*số thụ lý/)
 })
+
+it('does not report moves when each period is one list under its own name', () => {
+  const result = comparePeriods([group('Tồn đọng', '1', '2')], [group('Hồ sơ thụ lý', '1', '3')])
+  expect([result.kept, result.moved.length, result.added.length, result.removed.length]).toEqual([1, 0, 1, 1])
+  expect(result.sameList).toEqual(['Tồn đọng', 'Hồ sơ thụ lý'])
+})
+
+it('tells bare numbers of different years apart by their date column', () => {
+  const g = (date: string) => ({ title: 'A', header: [['STT', 'SỐ THỤ LÝ', 'NGÀY THỤ LÝ']], rows: [{ origin: { file: 0, section: 0, table: 0, row: 1 }, cells: ['1', '45', date], file: 'X', info: {} }] })
+  expect(comparePeriods([g('05/01/2024')], [g('07/01/2025')])).toMatchObject({ kept: 0, added: [{ caseNo: '45' }], removed: [{ caseNo: '45' }] })
+})

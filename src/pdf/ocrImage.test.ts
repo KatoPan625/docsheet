@@ -4,6 +4,7 @@ import { buildReport } from '../report/report'
 import { detectRoles } from '../report/template'
 import { findTableGrids, parsePdfLayout } from './layout'
 import {
+  invertDarkAreas,
   adaptiveBinarize,
   clearBorderResidue,
   computeLineInkDensity,
@@ -494,4 +495,26 @@ describe('parsePdfWithLib OCR integration', () => {
     expect(lowWarnings[0].column).toBe('Số thụ lý')
     expect(report.options.judges).toEqual(['Dương Quốc Thái'])
   })
+})
+
+it('reads a table heading with white text on a dark fill without inventing borders', () => {
+  const scale = 4
+  const [w, h] = [800, 400]
+  const gray = new Uint8Array(w * h).fill(255)
+  const rect = (x0: number, y0: number, x1: number, y1: number, v: number) => {
+    for (let y = y0; y < y1; y++) gray.fill(v, y * w + x0, y * w + x1)
+  }
+  rect(100, 100, 700, 200, 97) // dark heading above one light row
+  for (let x = 130; x < 660; x += 24) if (Math.abs(x - 400) > 20) rect(x, 130, x + 6, 170, 255) // white letters
+  for (const x of [100, 400, 696]) rect(x, 100, x + 4, 300, 0)
+  for (const y of [100, 198, 296]) rect(100, y, 700, y + 4, 0)
+  const light = gray.slice(210 * w, 290 * w)
+
+  invertDarkAreas(gray, w, h, scale)
+  const { vLines, hLines } = detectGridLines(adaptiveBinarize(gray, w, h), w, h, scale)
+  expect(vLines).toHaveLength(3)
+  expect(hLines).toHaveLength(3)
+  expect(gray[115 * w + 250]).toBeGreaterThan(220) // fill, nearly white
+  expect(gray[150 * w + 133]).toBeLessThan(60) // letter
+  expect(gray.slice(210 * w, 290 * w)).toEqual(light) // ordinary cells are untouched
 })

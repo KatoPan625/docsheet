@@ -104,7 +104,7 @@ describe('SearchTab (S2)', () => {
 
   it('adds 5th tab "Tìm hồ sơ", drops folder with multi-batch readEntries, skips temp/unsupported/duplicates, focuses search, highlights, and expands rows', async () => {
     const navButtons = Array.from(container.querySelectorAll('.task-nav .task-label')).map((b) => b.textContent?.trim())
-    expect(navButtons).toEqual(['Chuyển sang Excel', 'So sánh', 'Đọc ảnh chụp', 'Tạo, sửa PDF', 'Tìm hồ sơ'])
+    expect(navButtons).toEqual(['Chuyển sang Excel', 'Tạo, sửa PDF', 'Đọc ảnh chụp', 'So sánh', 'Tìm hồ sơ'])
     expect(container.textContent).toContain('Tìm hồ sơ trong nhiều file')
 
     const makeFileEntry = (name: string, content = 'x', lastModified = 10) => {

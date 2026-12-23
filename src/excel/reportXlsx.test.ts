@@ -73,3 +73,18 @@ it('keeps other group titles of a hand-made list as sections', () => {
     { title: 'DÂN SỰ', tables: [[['STT', 'Tên'], ['2', 'Bình']]] },
   ])
 })
+
+it('does not count signatures and totals of a hand-made list as cases, and survives odd sheets', () => {
+  const J = (n: string) => ['THẨM PHÁN ' + n, '', '', '']
+  const rows = [
+    ['TÒA ÁN MẪU', '', '', ''], ['DANH SÁCH', '', '', ''], [...head],
+    J('LÊ VĂN MẪU'), ['Không có', '', '', ''], J('ĐỖ THỊ THỬ'), ['1', '11/2025/TLST-DS', '05/01/2025', 'DS'], ['', '12/2025/TLST-DS', '06/01/2025', 'DS'],
+    ['', '', '', 'Ngày 05 tháng 01 năm 2026'], ['Tổng cộng', '', '', '05'], ['NGƯỜI LẬP', '', '', 'CHÁNH ÁN'],
+  ]
+  const { groups } = groupFiles([{ name: 'a.xlsx', sections: sheetsToReportSections([{ title: 'Tồn', tables: [rows] }]) }])
+  expect(groups).toHaveLength(1)
+  expect(groups[0].rows.map((r) => [r.cells[1], r.cells.at(-1)])).toEqual([['11/2025/TLST-DS', 'Đỗ Thị Thử'], ['12/2025/TLST-DS', 'Đỗ Thị Thử']])
+  expect(sheetsToReportSections([{ title: 'X', tables: [[['STT'], ['1'], ['2']]] }])).toHaveLength(1)
+  const codes = [['Mã', 'Tên'], ['HS', 'Hình sự'], ['TT', 'Tổng hợp'], ['KT', 'Kinh tế']]
+  expect(sheetsToReportSections([{ title: 'Mã', tables: [codes] }])[0].tables[0]).toEqual(codes)
+})

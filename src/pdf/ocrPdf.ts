@@ -14,6 +14,7 @@ import {
   findInkBounds,
   isSingleTextLine,
   ocrBlocksToTextBoxes,
+  invertDarkAreas,
   rgbaToGray,
   rotateGray,
   type OcrBlockLike,
@@ -264,6 +265,7 @@ export async function ocrPdfPage(page: OcrRenderablePage, ctxInfo: OcrPageContex
     await page.render({ canvasContext: canvasCtx, viewport: vp, canvas: pageCanvas, intent: 'print' }).promise
     const rawRgba = canvasCtx.getImageData(0, 0, width, height).data
     gray = rgbaToGray(rawRgba, width, height)
+    invertDarkAreas(gray, width, height, scale)
   } finally {
     pageCanvas.width = 0
     pageCanvas.height = 0
@@ -340,7 +342,9 @@ export async function ocrPdfPage(page: OcrRenderablePage, ctxInfo: OcrPageContex
         const absY1 = cellSub.y0 + tightY1
 
         const isNarrowStt = cell.c0 === 0 && cell.c1 === 1 && cell.r0 > 0 && cell.right - cell.left <= 55
-        const single = isSingleTextLine(dsBin, ds.width, absX0 / 2, absY0 / 2, absX1 / 2, absY1 / 2, dsScale)
+        // Small text can leave no blank row between two lines (accents touch descenders). One line of 14 pt text is
+        // under 16 pt tall, and reading two lines as one silently loses a line.
+        const single = inkH / scale <= 16 && isSingleTextLine(dsBin, ds.width, absX0 / 2, absY0 / 2, absX1 / 2, absY1 / 2, dsScale)
         const psm = single ? PSM.SINGLE_LINE : PSM.SINGLE_BLOCK
         const tight = extractSubGray(cellSub.buf, cellSub.w, cellSub.h, tightX0, tightY0, tightX1, tightY1)
         const cropZoom = tight.w < 16 || tight.h < 20 ? 2 : 1

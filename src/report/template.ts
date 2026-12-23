@@ -172,7 +172,8 @@ export function detectRoles(header: string[][], t: Template = COURT_REPORT): Rol
 export function caseDateColumn(header: string[][], caseNo: number): number {
   const width = Math.max(0, ...header.map((r) => r.length))
   for (let c = 0; c < width; c++) {
-    if (c !== caseNo && fold(header.map((r) => r[c] ?? '').join(' ')).includes('ngay thu ly')) return c
+    const text = fold(header.map((r) => r[c] ?? '').join(' ')) // "THỤ LÝ" over "NGÀY" in a 2-line header
+    if (c !== caseNo && /\bngay\b/.test(text) && text.includes('thu ly')) return c
   }
   return -1
 }

@@ -88,7 +88,7 @@ const border = { style: 'thin' } as const
 const POINTS = 5.25 // one unit of Excel column width
 
 /** The sheet's only table: its header lines follow each other and the cases run to the end. */
-function onlyTable(s: Sheet): { header: number; last: number } | undefined {
+export function onlyTable(s: Sheet): { header: number; last: number } | undefined {
   const last = s.headerRows.at(-1)
   if (last === undefined || s.numeric || s.headerRows.some((r, i) => r !== s.headerRows[0] + i)) return
   return s.rows.slice(last + 1).every((r) => r.length) ? { header: s.headerRows[0], last } : undefined

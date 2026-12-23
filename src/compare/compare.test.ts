@@ -67,3 +67,8 @@ it('2-line header: header rows detected and Word merges rebuilt', () => {
     { r0: 2, c0: 4, r1: 3, c1: 4 }, // THẨM PHÁN down
   ])
 })
+
+it('starts at the STT row below a merged letterhead', () => {
+  expect(guessHeaderRow([['TÒA ÁN MẪU', 'TÒA ÁN MẪU'], ['', ''], ['STT', 'Tên'], ['1', 'An']])).toBe(2)
+  expect(guessHeaderRow([['Danh sách', ''], ['Tên', 'Tuổi'], ['An', '30']])).toBe(1)
+})

@@ -59,7 +59,9 @@ export function groupFiles(files: SourceFile[]): { groups: Group[]; warnings: st
         const { header, data } = splitTable(t)
         const dataConfs = s.confs?.[ti]?.slice(header.length)
         if (!g.header && header.length) g.header = header
-        else if (g.header && header.length && headerKey(header) !== headerKey(g.header))
+        else if (g.header && header.length && headerKey(header.map((r) => r.slice(0, -1))) === headerKey(g.header) && header[0].length === g.header[0].length + 1)
+          g.header = header // the same list, here with a judge column at the end
+        else if (g.header && header.length && headerKey(header) !== headerKey(g.header) && headerKey(g.header.map((r) => r.slice(0, -1))) !== headerKey(header))
           warnings.push(`${f.name}: cột của mục "${g.title}" khác file đầu tiên — kiểm tra lại sheet gộp`)
         const { caseNo } = detectRoles(header.length ? header : g.header ?? [])
         data.forEach((r, ri) => {

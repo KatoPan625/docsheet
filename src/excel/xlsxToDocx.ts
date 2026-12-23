@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs'
 import { sectionsToDocx, type CellStyle, type WordSection, type WordTable } from '../docx/writeDocx'
 import { cellText, displayValue } from './cellText'
-import { lineCount, wordWidth } from './textWidth'
+import { fitTable, FONT_SIZES } from './textWidth'
 import { headerCount, type Merge } from './xlsx'
 
 interface Counts {
@@ -13,9 +13,6 @@ interface Counts {
   small: string[]
 }
 
-const FONT_SIZES = [13, 12, 11, 10, 9]
-// A sheet longer than this at size 13 gets a smaller font, down to the last size above.
-const MAX_PAGES = 10
 
 function visible(first: number, last: number, hidden: Set<number>) {
   const indices: number[] = []
@@ -109,18 +106,6 @@ function format(cell?: ExcelJS.Cell): CellStyle {
 }
 
 const bordered = (style: CellStyle) => Object.values(style.borders ?? {}).some(Boolean)
-
-/** Keep Excel's proportions, but take slack from wide columns so that words and dates are not cut. */
-function fitWords(widths: number[], words: number[], available: number) {
-  const total = widths.reduce((a, b) => a + b)
-  const mins = words.map(w => Math.min(w, available / 4))
-  const needed = mins.reduce((a, b) => a + b)
-  widths.forEach((w, i) => widths[i] = w * available / total)
-  if (needed >= available) return mins.forEach((w, i) => widths[i] = w || 1)
-  const missing = widths.reduce((sum, w, i) => sum + Math.max(0, mins[i] - w), 0)
-  const slack = widths.reduce((sum, w, i) => sum + Math.max(0, w - mins[i]), 0)
-  widths.forEach((w, i) => widths[i] = w < mins[i] ? mins[i] : w - (w - mins[i]) * missing / slack)
-}
 
 const distinct = (row: string[]) => new Set(row.map(s => s.trim()).filter(Boolean)).size >= 2
 
@@ -229,32 +214,8 @@ function sheetSection(ws: ExcelJS.Worksheet, counts: Counts): WordSection | unde
     })
   })
   block(start, rows.length)
-  const wide = new Set(merges.filter(m => m.c1 > m.c0).map(m => m.r0 + ',' + m.c0))
-  const words = cols.map((_, c) => text.reduce((max, row, i) => wide.has(i + ',' + c) ? max : Math.max(max, wordWidth(row[c])), 0))
   const [paperWidth, paperHeight] = landscape ? [841.89, 595.28] : [595.28, 841.89]
-  const available = paperWidth - 4 * 72 / 2.54
-  const height = paperHeight - 4 * 72 / 2.54
-  const spans = new Map(merges.map(m => [m.r0 + ',' + m.c0, m]))
-  let fitted = widths
-  let fontSize = FONT_SIZES[0]
-  for (fontSize of FONT_SIZES) {
-    const scale = fontSize / 13
-    const mins = words.map(w => w && w * scale + 7)
-    fitted = [...widths]
-    fitWords(fitted, mins, available)
-    let total = 0
-    text.forEach((row, i) => {
-      let lines = 1
-      row.forEach((s, c) => {
-        const m = spans.get(i + ',' + c)
-        if (!s || (m && m.r1 > m.r0)) return
-        const width = m ? fitted.slice(c, m.c1 + 1).reduce((a, b) => a + b) : fitted[c]
-        lines = Math.max(lines, lineCount(s, (width - 6) / scale))
-      })
-      total += lines * fontSize * 1.15 + 0.5
-    })
-    if (total <= MAX_PAGES * height && mins.reduce((a, b) => a + b) <= available) break
-  }
+  const { widths: fitted, fontSize } = fitTable(text, widths, paperWidth - 4 * 72 / 2.54, paperHeight - 4 * 72 / 2.54, merges)
   for (const item of section.items) {
     if (item.kind !== 't') continue
     item.widths = fitted

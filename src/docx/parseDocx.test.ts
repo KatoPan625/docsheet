@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import JSZip from 'jszip'
-import { buildSections, parseDocx, parseDocumentXml, reportInfoFromLines, sheetNames } from './parseDocx'
+import { buildSections, judgeOf, parseDocx, parseDocumentXml, reportInfoFromLines, sheetNames } from './parseDocx'
 
 it('aligns OCR metadata when a text table continues on a scanned page', () => {
   const cell = { conf: 72, src: [{ page: 1, x: 10, y: 20, w: 50, h: 15 }] }
@@ -294,10 +294,45 @@ it('folds judge rows of one table into a column, across a page break and with OC
     { kind: 'p', text: 'Danh sách mẫu' },
     { kind: 't', spanRows: new Set([1, 3]), rows: [['STT', 'Tên'], ['THẨM PHÁN LÊ VĂN MẪU', ''], ['1', 'An'], ['THẨM PHÁN ĐỖ THỊ THỬ', ''], ['2', 'Bình']],
       confs: [[], [], [undefined, conf(90)], [], [undefined, conf(80)]] },
-    { kind: 't', spanRows: new Set([1]), rows: [['3', 'Chi'], ['THẨM PHÁN VÕ GIẢ', ''], ['4', 'Dung']] },
+    { kind: 't', spanRows: new Set([1]), rows: [['3', 'Chi'], ['THÁM PHÁN VÕ GIẢ', ''], ['4', 'Dung']] },
   ])
   expect(sections.map(({ title, tables }) => ({ title, tables }))).toEqual([{ title: 'Danh sách mẫu', tables: [[
     ['STT', 'Tên', 'THẨM PHÁN'], ['1', 'An', 'Lê Văn Mẫu'], ['2', 'Bình', 'Đỗ Thị Thử'], ['3', 'Chi', 'Đỗ Thị Thử'], ['4', 'Dung', 'Võ Giả'],
   ]] }])
   expect(sections[0].confs![0].map((r) => r[1]?.conf)).toEqual([undefined, 90, 80, undefined, undefined])
+})
+
+describe('the judge of every case', () => {
+  const H = ['STT', 'SỐ THỤ LÝ', 'ĐƯƠNG SỰ']
+  const c = (stt: string, no = stt) => [stt, `${no}/2025/TLST-DS`, 'Đương sự ' + no]
+  const row = (text: string) => [text, '', '']
+  const p = (text: string) => ({ kind: 'p' as const, text })
+  const t = (...rows: string[][]) => ({ kind: 't' as const, rows, spanRows: new Set(rows.flatMap((r, i) => (r[0] && !r[1] && !r[2] ? [i] : []))) })
+  /** "number/judge" of every row that has a case number */
+  const judges = (items: Parameters<typeof buildSections>[0]) => buildSections(items).flatMap((s) => s.tables.flatMap((rows) => {
+    const col = rows[0].indexOf('THẨM PHÁN')
+    return rows.filter((r) => /^\d+\/2025/.test(r[1])).map((r) => `${r[1].split('/')[0]}/${col < 0 ? '?' : r[col]}`)
+  }))
+  const [A, B] = ['THẨM PHÁN LÊ VĂN MẪU', 'THẨM PHÁN ĐỖ THỊ THỬ']
+  const [a, b] = ['Lê Văn Mẫu', 'Đỗ Thị Thử']
+
+  it.each<[string, Parameters<typeof buildSections>[0], string[]]>([
+    ['paragraphs between tables', [p('Danh sách'), p(A), t(H, c('1')), p(B), p('Gồm 1 vụ:'), t(H, c('1', '2'))], [`1/${a}`, `2/${b}`]],
+    ['mixed case and a count in brackets', [t(H, row(A), c('1'), row('Thẩm phán Đỗ Thị Thử (12 vụ)'), c('2'))], [`1/${a}`, `2/${b}`]],
+    ['a case without STT right below the judge', [t(H, row(A), c('1'), row(B), ['', '13/2025/TLST-DS', 'X'], c('3'))], [`1/${a}`, `13/${b}`, `3/${b}`]],
+    ['a judge without cases', [t(H, row(A), row(B), c('1'))], [`1/${b}`]],
+    ['a page that repeats the header', [t(H, row(A), c('1')), t(H, c('2'), row(B)), t(H, c('3'))], [`1/${a}`, `2/${a}`, `3/${b}`]],
+    ['a page that ends right after the header', [t(H, row(A)), t(c('1'), row(B), c('2'))], [`1/${a}`, `2/${b}`]],
+    ['sections below each judge', [t(H, row(A), row('I. HÌNH SỰ'), c('1'), row('II. DÂN SỰ'), c('2'), row(B), row('I. HÌNH SỰ'), c('3'))], [`1/${a}`, `2/${a}`, `3/${b}`]],
+    ['judges below each section', [t(H, row('I. HÌNH SỰ'), row(A), c('1'), row('II. DÂN SỰ'), c('2'), row(B), c('3'))], [`1/${a}`, '2/', `3/${b}`]],
+    ['a second list with its own title', [t(H, row(A), c('1'), c('2')), p('DANH SÁCH KHÁC'), t(H, c('1', '9'))], [`1/${a}`, `2/${a}`, '9/?']],
+    ['cases above the first judge', [t(H, c('1'), row(A), c('2'))], ['1/', `2/${a}`]],
+  ])('%s', (_, items, expected) => expect(judges(items)).toEqual(expected))
+
+  it('fills only the blanks of an existing column and ignores text that is not a name', () => {
+    const own = [...H, 'Thẩm phán phụ trách']
+    const [section] = buildSections([{ kind: 't', spanRows: new Set([1]), rows: [own, [A, '', '', ''], ['1', 'x', 'y', ''], ['2', 'x', 'y', 'Võ Giả']] }])
+    expect(section.tables[0]).toEqual([own, ['1', 'x', 'y', a], ['2', 'x', 'y', 'Võ Giả']])
+    expect([A, 'Thẩm phán: Lê Văn Mẫu', 'THẨM PHÁN', 'Thẩm phán đã nghỉ hưu', 'Thẩm phán được phân công'].map(judgeOf)).toEqual([a, a, undefined, undefined, undefined])
+  })
 })

@@ -12,6 +12,7 @@ export interface PeriodResult {
   moved: (Entry & { before: string; after: string })[]
   kept: number
   noCaseNo: (Entry & { period: Period; row: Row })[]
+  sameList?: [string, string] // two different names taken for one list
 }
 
 const titleKey = (title: string) => sectionKey(title)
@@ -30,7 +31,8 @@ function indexCases(groups: Group[], period: Period, missing: PeriodResult['noCa
     const title = titleKey(group.title)
     for (const row of group.rows) {
       const entry = { ...factsOf(row, roles, template, dateCol), section: group.title, file: row.file }
-      const key = caseKey(entry.caseNo)
+      // a bare "45" is unique only together with its date
+      const key = caseKey(entry.caseNo) && caseKey(/\/\s*\d{4}/.test(entry.caseNo) ? entry.caseNo : `${entry.caseNo} ${entry.caseDate}`)
       if (!key) {
         missing.push({ ...entry, period, row })
         continue
@@ -53,10 +55,13 @@ export function comparePeriods(before: Group[], after: Group[], template: Templa
   const result: PeriodResult = { added: [], removed: [], moved: [], kept: 0, noCaseNo: [] }
   const prev = indexCases(before, 'Kỳ trước', result.noCaseNo, template)
   const next = indexCases(after, 'Kỳ sau', result.noCaseNo, template)
+  // One list per period: another name for the list does not mean that its cases moved.
+  const single = before.length === 1 && after.length === 1
+  if (single && titleKey(before[0].title) !== titleKey(after[0].title)) result.sameList = [before[0].title, after[0].title]
   for (const [key, { entry, titles }] of next) {
     const old = prev.get(key)
     if (!old) result.added.push(entry)
-    else if (old.titles.size === titles.size && [...titles.keys()].every((t) => old.titles.has(t))) result.kept++
+    else if (single || (old.titles.size === titles.size && [...titles.keys()].every((t) => old.titles.has(t)))) result.kept++
     else result.moved.push({ ...entry, before: old.entry.section, after: entry.section })
   }
   for (const [key, { entry }] of prev) {

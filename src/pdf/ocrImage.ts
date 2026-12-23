@@ -36,6 +36,94 @@ export function rgbaToGray(rgba: Uint8ClampedArray, width: number, height: numbe
   return gray
 }
 
+/**
+ * White text on a dark fill (coloured table headings) → dark text on white, in place.
+ * Otherwise the whole fill counts as ink and turns into dozens of false table borders.
+ * Inside such an area everything that differs from the fill, lighter text or darker borders, becomes ink.
+ */
+export function invertDarkAreas(gray: Uint8Array, width: number, height: number, scale: number): void {
+  const DARK = 140
+  const cell = Math.max(1, Math.round(scale / 2))
+  const cols = Math.ceil(width / cell)
+  const rows = Math.ceil(height / cell)
+  if (cols < 2 || rows < 2) return
+  const half = Math.max(2, Math.round((5 * scale) / cell)) // window of about 10 pt, taller than the text of a heading
+
+  // Integral images over coarse cells: number and sum of the dark pixels.
+  const stride = cols + 1
+  const counts = new Float64Array(stride * (rows + 1))
+  const sums = new Float64Array(stride * (rows + 1))
+  const bright = new Uint16Array(cols * rows) // near-white pixels per cell
+  for (let r = 0; r < rows; r++) {
+    let count = 0
+    let sum = 0
+    for (let c = 0; c < cols; c++) {
+      for (let y = r * cell; y < Math.min(height, (r + 1) * cell); y++) {
+        for (let x = c * cell; x < Math.min(width, (c + 1) * cell); x++) {
+          const g = gray[y * width + x]
+          if (g < DARK) {
+            count++
+            sum += g
+          } else if (g > 190) bright[r * cols + c]++
+        }
+      }
+      const i = (r + 1) * stride + c + 1
+      counts[i] = counts[i - stride] + count
+      sums[i] = sums[i - stride] + sum
+    }
+  }
+  const fill = new Uint8Array(cols * rows) // 0 = not in a dark area, else 1 + the fill's gray level
+  for (let r = 0; r < rows; r++) {
+    const r0 = Math.max(0, r - half) * stride
+    const r1 = (Math.min(rows - 1, r + half) + 1) * stride
+    for (let c = 0; c < cols; c++) {
+      const c0 = Math.max(0, c - half)
+      const c1 = Math.min(cols - 1, c + half) + 1
+      const box = (a: Float64Array) => a[r1 + c1] - a[r0 + c1] - a[r1 + c0] + a[r0 + c0]
+      const dark = box(counts)
+      // Bold body text stays well below half; the rim left out here merges with the border around the area.
+      const boxW = Math.min(width, c1 * cell) - c0 * cell
+      const boxH = Math.min(height, (r1 / stride) * cell) - (r0 / stride) * cell
+      if (dark > boxW * boxH * 0.55) fill[r * cols + c] = 1 + Math.round(box(sums) / dark)
+    }
+  }
+  // Keep only areas that hold light text: a shadow or a black scan edge has none, a barcode or a logo has far more.
+  const seen = new Uint8Array(cols * rows)
+  for (let start = 0; start < fill.length; start++) {
+    if (!fill[start] || seen[start]) continue
+    const area = [start]
+    seen[start] = 1
+    let light = 0
+    for (let k = 0; k < area.length; k++) {
+      const i = area[k]
+      light += bright[i]
+      const c = i % cols
+      for (const n of [c > 0 ? i - 1 : -1, c < cols - 1 ? i + 1 : -1, i - cols, i + cols]) {
+        if (n < 0 || n >= fill.length || seen[n] || !fill[n]) continue
+        seen[n] = 1
+        area.push(n)
+      }
+    }
+    const share = light / (area.length * cell * cell)
+    if (share < 0.01 || share > 0.28) for (const i of area) fill[i] = 0
+  }
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const level = fill[r * cols + c]
+      if (!level) continue
+      for (let y = r * cell; y < Math.min(height, (r + 1) * cell); y++) {
+        for (let x = c * cell; x < Math.min(width, (c + 1) * cell); x++) {
+          const i = y * width + x
+          const diff = gray[i] - (level - 1)
+          // Thin borders are only a little darker than the fill: stretch them, but not the grain of a scan.
+          const ink = diff >= 0 ? diff * 1.6 : (Math.max(0, -diff - 12) * 255) / Math.max(40, level - 25)
+          gray[i] = Math.max(0, 255 - Math.round(ink))
+        }
+      }
+    }
+  }
+}
+
 /** Compute Otsu global threshold clamped to [100, 225]. */
 export function otsuThreshold(gray: Uint8Array): number {
   const hist = new Uint32Array(256)

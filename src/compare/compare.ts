@@ -1,4 +1,4 @@
-import type { Table } from '../docx/parseDocx'
+import { listHeaderIndex, type Table } from '../docx/parseDocx'
 
 export interface CompareSide {
   table: Table
@@ -16,8 +16,10 @@ export interface CompareResult {
   matchedA: string[][] // first row of A for every key also found in B
 }
 
-/** First row with ≥2 non-empty cells (skips a title row above the table). 0-based. */
+/** The "STT" row above the first numbered row, else the first row with ≥2 non-empty cells (skips a title row). 0-based. */
 export function guessHeaderRow(t: Table): number {
+  const list = listHeaderIndex(t)
+  if (list >= 0) return list
   const i = t.findIndex((r) => r.filter((c) => c.trim()).length >= 2)
   return i < 0 ? 0 : i
 }

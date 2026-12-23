@@ -1,5 +1,6 @@
 import type { Item } from '../docx/parseDocx'
-import { itemsToDocx } from '../docx/writeDocx'
+import { itemsToDocx, type WordTable } from '../docx/writeDocx'
+import { fitTable } from '../excel/textWidth'
 import type { Sheet } from '../excel/xlsx'
 
 function columnWidths(rows: string[][]) {
@@ -21,12 +22,13 @@ function columnWidths(rows: string[][]) {
 
 export async function reportToDocx(title: string, sheets: Sheet[], opts?: { asOf?: string }): Promise<Blob> {
   const date = opts?.asOf ?? new Date().toLocaleDateString('sv-SE')
-  const items: Item[] = [
+  const items: (Item | WordTable)[] = [
     { kind: 'p', text: title, center: true, bold: true },
     { kind: 'p', text: 'Ngày lập: ' + date.split('-').reverse().join('/') },
   ]
   const table = (rows: string[][], headerCount: number) => {
-    items.push({ kind: 't', rows, headerCount, spanRows: new Set(), widths: columnWidths(rows) })
+    const { widths, fontSize } = fitTable(rows, columnWidths(rows), 728.5, 481.9) // A4 landscape inside 2 cm margins
+    items.push({ kind: 't', rows, headerCount, spanRows: new Set(), widths, ...(fontSize < 13 && { fontSize }) })
   }
   const filled = (row: string[]) => row.some(cell => cell.trim())
   for (const sheet of sheets.filter(s => s.numeric)) {

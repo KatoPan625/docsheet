@@ -1,4 +1,4 @@
-import { fold, isColumnNumbers, sectionParts, type Item, type Section, type Table } from '../docx/parseDocx'
+import { fold, isColumnNumbers, isSectionRow, judgeOf, listHeaderIndex, onlyText, sectionParts, type Item, type Section, type Table } from '../docx/parseDocx'
 import { headerCount } from '../excel/xlsx'
 import { COURT_REPORT, detectRoles, type Template } from '../report/template'
 
@@ -341,13 +341,22 @@ export function indexFile(
     section: string,
   ) => {
     const width = colHeaders.length
-    for (const rawRow of rows) {
+    // Cases listed under "THẨM PHÁN …" are found by that name too.
+    let judge = judgeOf(section) ? section : ''
+    for (const [ri, rawRow] of rows.entries()) {
       if (!isFilledRow(rawRow)) continue
+      const group = onlyText(rawRow)
+      if (judgeOf(group)) {
+        judge = cleanTitle(group)
+        // the name itself is a result only when no case below carries it
+        const next = rows.slice(ri + 1).find(isFilledRow)
+        if (next && !onlyText(next)) continue
+      } else if (group && isSectionRow(group)) judge = ''
       const cells = Array.from({ length: width }, (_, c) => (rawRow[c] ?? '').trim())
       const foldedCells = cells.map(normalizeFolded)
-      const foldedRow = foldedCells.join(CELL_SEP)
-      if (!foldedRow.replaceAll(CELL_SEP, '')) continue
-      const accentedRow = cells.map(normalizeAccented).join(CELL_SEP)
+      if (!foldedCells.some(Boolean)) continue
+      const foldedRow = [...foldedCells, normalizeFolded(judge)].join(CELL_SEP)
+      const accentedRow = [...cells, judge].map(normalizeAccented).join(CELL_SEP)
       records.push({
         id: `${fileId}:${recordOrder}`,
         fileId,
@@ -355,7 +364,7 @@ export function indexFile(
         fileOrder,
         recordOrder: recordOrder++,
         kind: 'row',
-        section,
+        section: judge || section,
         stt: extractStt(cells, sttCol),
         cells,
         colHeaders,
@@ -380,6 +389,7 @@ export function indexFile(
     let lastTableMeta: ReturnType<typeof prepareTableMeta> | null = null
     let lastTableWidth = 0
     let pendingPara: string[] = []
+    let lastRowJudge = false // the current judge already has cases
 
     const flushPara = () => {
       if (!pendingPara.length) return
@@ -408,6 +418,10 @@ export function indexFile(
         }
         lastTableMeta = null
         lastTableWidth = 0
+        if (judgeOf(text)) {
+          flushPara()
+          currentSection = cleanTitle(text)
+        }
         pendingPara.push(text)
         if (!item.joinNext) flushPara()
         continue
@@ -421,6 +435,7 @@ export function indexFile(
 
       const parts = sectionParts(item)
       if (parts.length) {
+        lastRowJudge = true
         for (const { title, headerStart, headerEnd, start, end } of parts) {
           if (title) currentSection = cleanTitle(title)
           const meta: ReturnType<typeof prepareTableMeta> =
@@ -443,6 +458,8 @@ export function indexFile(
         if (hCount < rows.length && isColumnNumbers(rows[hCount])) hCount++
         const headerRows = rows.slice(0, hCount)
         const meta = prepareTableMeta(headerRows, width)
+        // Another list that starts again at 1 does not belong to the last judge of the list before it.
+        if (judgeOf(currentSection) && lastRowJudge && /^0*1\.?$/.test((rows[hCount]?.[0] ?? '').trim())) currentSection = ''
         lastTableMeta = meta
         lastTableWidth = width
         addTableRows(rows.slice(hCount), meta.rawHeader, meta.colHeaders, meta.sttCol, meta.caseNoCol, currentSection)
@@ -471,8 +488,16 @@ export function indexFile(
           }
         }
 
+        // Letterhead above the "STT" row is text, not column headings.
+        const list = listHeaderIndex(rawRows)
+        if (list > start) {
+          for (const row of rawRows.slice(start, list)) addParagraph([...new Set(row)].join(' '), '')
+          start = list
+        }
+
         const sliced = rawRows.slice(start)
-        const hCount = Math.max(1, Math.min(sliced.length, headerCount(sliced)))
+        const group = sliced.findIndex((r, i) => i > 0 && judgeOf(onlyText(r)))
+        const hCount = Math.max(1, Math.min(group > 0 ? group : sliced.length, headerCount(sliced)))
         const normalized = exported ? dedupeMergedExcelHeader(sliced, hCount) : sliced
         const width = Math.max(0, ...normalized.map((r) => r.length))
         if (!width) continue

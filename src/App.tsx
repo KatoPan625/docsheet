@@ -36,16 +36,16 @@ const TABS: { id: TabId; label: string; detail: string; icon: string }[] = [
     icon: 'M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14',
   },
   {
-    id: 'compare', label: 'So sánh', detail: 'Hai danh sách hoặc hai kỳ báo cáo',
-    icon: 'M4 5h6v14H4zM14 5h6v14h-6M6 9h2M6 12h2M16 9h2M16 12h2',
+    id: 'pdftools', label: 'Tạo, sửa PDF', detail: 'Từ Word, Excel. Tách, gộp, xoay trang',
+    icon: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
   },
   {
     id: 'images', label: 'Đọc ảnh chụp', detail: 'Lấy chữ, lấy bảng hoặc ghép thành PDF',
     icon: 'M4 8h4l1.5-2.5h5L16 8h4v11H4zM15 13a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
   },
   {
-    id: 'pdftools', label: 'Tạo, sửa PDF', detail: 'Từ Word, Excel. Tách, gộp, xoay trang',
-    icon: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
+    id: 'compare', label: 'So sánh', detail: 'Hai danh sách hoặc hai kỳ báo cáo',
+    icon: 'M4 5h6v14H4zM14 5h6v14h-6M6 9h2M6 12h2M16 9h2M16 12h2',
   },
   {
     id: 'search', label: 'Tìm hồ sơ', detail: 'Tìm tên, số thụ lý trong nhiều file',

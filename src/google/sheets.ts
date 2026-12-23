@@ -1,4 +1,4 @@
-import { cellValue, FONT, headerMerges, MARK_ARGB, type Sheet } from '../excel/xlsx'
+import { cellValue, FONT, headerMerges, MARK_ARGB, type Mark, onlyTable, type Sheet } from '../excel/xlsx'
 
 const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined
 // drive.file: app can only see files it created itself (non-sensitive scope)
@@ -84,7 +84,13 @@ export async function pushToGoogleSheet(title: string, sheets: Sheet[]): Promise
     '',
     {
       properties: { title, locale: 'vi_VN' },
-      sheets: sheets.map((s) => ({ properties: { title: s.longName ?? s.name } })),
+      sheets: sheets.map((s) => ({
+        properties: {
+          title: s.longName ?? s.name,
+          // at least the default 1000 × 26, larger when the list needs it: values must not fall outside the grid
+          gridProperties: { rowCount: Math.max(1000, s.rows.length), columnCount: Math.max(26, ...s.rows.map((r) => r.length)) },
+        },
+      })),
     },
     t,
   )
@@ -102,6 +108,12 @@ export async function pushToGoogleSheet(title: string, sheets: Sheet[]): Promise
   const requests = created.sheets.flatMap((cs: any, i: number) => {
     const sheetId = cs.properties.sheetId
     const s = sheets[i]
+    const table = onlyTable(s)
+    const width = Math.max(0, ...s.rows.slice(s.hasTitle ? 1 : 0).map((r) => r.length))
+    const filtered = table && s.rows.length > table.last + 1
+    // one note per cell even when several checks flag it
+    const notes = new Map<string, Mark[]>()
+    for (const m of s.marks ?? []) notes.set(`${m.row},${m.col}`, [...(notes.get(`${m.row},${m.col}`) ?? []), m])
     return [
       // whole sheet: Times New Roman 13, wrap, top
       {
@@ -137,20 +149,43 @@ export async function pushToGoogleSheet(title: string, sheets: Sheet[]): Promise
           fields: 'userEnteredFormat(textFormat,horizontalAlignment,verticalAlignment,backgroundColor)',
         },
       })),
-      ...headerMerges(s).map((m) => ({
-        mergeCells: {
-          range: { sheetId, startRowIndex: m.r0, endRowIndex: m.r1 + 1, startColumnIndex: m.c0, endColumnIndex: m.c1 + 1 },
-          mergeType: 'MERGE_ALL',
-        },
-      })),
+      // Google Sheets is reported to refuse a filter over vertical merges, and one bad request cancels all formatting
+      ...headerMerges(s)
+        .filter((m) => !filtered || m.r1 < table.last)
+        .map((m) => ({
+          mergeCells: {
+            range: { sheetId, startRowIndex: m.r0, endRowIndex: m.r1 + 1, startColumnIndex: m.c0, endColumnIndex: m.c1 + 1 },
+            mergeType: 'MERGE_ALL',
+          },
+        })),
+      ...(table
+        ? [
+            {
+              updateSheetProperties: {
+                properties: { sheetId, gridProperties: { frozenRowCount: table.last + 1 } },
+                fields: 'gridProperties.frozenRowCount',
+              },
+            },
+          ]
+        : []),
+      ...(filtered
+        ? [
+            {
+              setBasicFilter: {
+                filter: { range: { sheetId, startRowIndex: table.last, endRowIndex: s.rows.length, startColumnIndex: 0, endColumnIndex: width } },
+              },
+            },
+          ]
+        : []),
       // data-check flags: colour + note
-      ...(s.marks ?? []).map((m) => {
-        const hex = MARK_ARGB[m.level].slice(2) // "FFF8CBCB" → "F8CBCB"
+      ...[...notes.values()].map((ms) => {
+        const [m] = ms
+        const hex = MARK_ARGB[ms.some((x) => x.level === 'error') ? 'error' : 'warn'].slice(2) // "FFF8CBCB" → "F8CBCB"
         const ch = (i: number) => parseInt(hex.slice(i, i + 2), 16) / 255
         return {
           repeatCell: {
             range: { sheetId, startRowIndex: m.row, endRowIndex: m.row + 1, startColumnIndex: m.col, endColumnIndex: m.col + 1 },
-            cell: { note: m.msg, userEnteredFormat: { backgroundColor: { red: ch(0), green: ch(2), blue: ch(4) } } },
+            cell: { note: ms.map((x) => x.msg).join('\n'), userEnteredFormat: { backgroundColor: { red: ch(0), green: ch(2), blue: ch(4) } } },
             fields: 'note,userEnteredFormat.backgroundColor',
           },
         }

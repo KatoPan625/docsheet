@@ -134,6 +134,22 @@ export const isSectionRow = (text: string) =>
   ARABIC.test(text) ||
   (/\p{L}/u.test(text) && text === text.toLocaleUpperCase('vi') && text.length <= 80)
 
+/** "STT", "TT", "Số TT" in the first cell: the heading row of a numbered list. */
+export const isListHeader = (row: string[]) => /^(stt|tt|số\s*tt)$/i.test((row[0] ?? '').normalize('NFC').trim())
+
+/** Index of the "STT" row above the first numbered case; -1 when there is none (a code "TT" in the data is not a heading). */
+export function listHeaderIndex(rows: Table): number {
+  const first = firstDataRow(rows, rows.length)
+  const i = rows.findIndex(isListHeader)
+  return first < rows.length && i < first ? i : -1
+}
+
+/** The one text of a row that has no other text (merged cells repeat it); else ''. */
+export function onlyText(row: string[]): string {
+  const values = new Set(row.map((v) => v.trim()).filter(Boolean))
+  return values.size === 1 && row[0]?.trim() ? row[0].trim() : ''
+}
+
 export const isColumnNumbers = (row: string[]) =>
   row.length > 1 && row.every((c, k) => c.trim() === String(k + 1))
 
@@ -158,7 +174,7 @@ export function sectionParts({ rows, spanRows }: Extract<Item, { kind: 't' }>) {
     let start = b + 1
     const end = breaks[i + 1] ?? rows.length
     // A section can introduce its own header, shared until the next explicit one.
-    if (start < end && (/^stt$/i.test(rows[start][0]?.trim()) || isColumnNumbers(rows[start]))) {
+    if (start < end && (isListHeader(rows[start]) || isColumnNumbers(rows[start]))) {
       headerStart = start
       headerEnd = firstDataRow(rows, end, start)
       // Without a numbered boundary, only the explicit header is certain.
@@ -203,75 +219,142 @@ export function documentXmlToItems(xml: string): Item[] {
   return items
 }
 
-type OpenSection = Section & { level: number; parent: string }
-const JUDGE_GROUP = /^\s*thẩm\s+phán\s*:?\s+(\p{L}[\p{L}\s.]*)$/iu
+/**
+ * Judge name of a "THẨM PHÁN …" title, without a note such as "(12 vụ)"; undefined for any other text.
+ * OCR often reads other tone marks ("THÁM PHÁN"), so the label is matched without them.
+ */
+export function judgeOf(title: string): string | undefined {
+  const text = title.normalize('NFC').replace(/\s+/g, ' ').trim()
+  const label = /^tham phan ?:? /.exec(fold(text))
+  const name = label && text.slice(label[0].length).replace(/ ?\([^)]*\)$/, '').replace(/[ .:;,-]+$/, '')
+  // every word starts with a capital: "Thẩm phán đã nghỉ hưu" is not a name
+  return name && /^\p{Lu}[\p{L}.]*(?: \p{Lu}[\p{L}.]*){0,7}$/u.test(name) ? titleCase(name) : undefined
+}
+
+const JUDGE_HEADING = 'THẨM PHÁN'
+const judgeColumn = (header: Table) =>
+  (header[0] ?? []).findIndex((_, c) => /tham\s+phan/.test(fold(header.map((r) => r[c] ?? '').join(' ').normalize('NFC'))))
+const soleText = (row: string[]) => {
+  const values = new Set(row.map((v) => v.trim()).filter(Boolean))
+  return values.size === 1 ? [...values][0] : ''
+}
+type TableItem = Extract<Item, { kind: 't' }>
 
 /**
- * "THẨM PHÁN NGUYỄN VĂN A" above that judge's cases is a group inside one list, not a section of its own:
- * put the groups back into one table and keep the name in a "THẨM PHÁN" column.
+ * "THẨM PHÁN NGUYỄN VĂN A" above that judge's cases, as a row or a paragraph, is a group inside one list:
+ * drop the title and write the name into a "THẨM PHÁN" column of every case below it, across page breaks.
  */
-function foldJudgeGroups(sections: OpenSection[]): OpenSection[] {
-  const out: OpenSection[] = []
-  let list: OpenSection | undefined // the section that collects the current run of judges
-  for (const s of sections) {
-    const name = JUDGE_GROUP.exec(s.title.normalize('NFC'))?.[1]
-    if (!name) {
-      out.push(s)
-      list = undefined
+function assignJudges(items: Item[]): Item[] {
+  const isJudgeRow = (r: string[]) => !!judgeOf(soleText(r))
+  if (!items.some((i) => (i.kind === 'p' ? !!judgeOf(i.text) : i.kind === 't' && i.rows.some(isJudgeRow)))) return items
+
+  const out: Item[] = []
+  let judge = ''
+  let sectionsFirst: boolean | undefined // "I. HÌNH SỰ" stands above the judges: a new section ends the judge's group
+  let list: { header: Table; width: number; own: number; table?: TableItem; last: number } | undefined
+  let textBetween = false
+  let fresh = false // the judge was named after the last case, so a new header belongs to that judge
+  const newSection = () => {
+    sectionsFirst ??= !judge
+    if (sectionsFirst) judge = ''
+  }
+
+  for (const it of items) {
+    if (it.kind === 'h') {
+      newSection()
+      if (list) list.table = undefined
+      out.push(it)
       continue
     }
-    const judge = titleCase(name.replace(/\s+/g, ' ').trim())
-    for (const [ti, t] of s.tables.entries()) {
-      const n = firstDataRow(t, t.length)
-      const header = t.slice(0, n === t.length ? 1 : n)
-      const width = header[0]?.length ?? t[0].length
-      const own = header.length ? judgeColumn(header) : -1
-      const add = own < 0 ? [''] : []
-      const rows = t.slice(header.length).map((r) => (own < 0 ? [...r, judge] : r.map((c, i) => (i === own && !c.trim() ? judge : c))))
-      const confs = s.confs?.[ti] && t.map((_, i) => [...Array.from({ length: width }, (_, c) => s.confs![ti][i]?.[c]), ...add.map(() => undefined)])
-      const head = header.map((r, i) => (own < 0 ? [...r, i ? '' : 'THẨM PHÁN'] : r))
-      const key = (h: Table) => h.map((r) => r.join('|').replace(/\s+/g, ' ')).join('\n')
+    if (it.kind === 'p') {
+      const name = judgeOf(it.text)
+      if (name) {
+        judge = name
+        fresh = true
+        sectionsFirst ??= false
+        continue
+      }
+      textBetween ||= !!it.text.trim()
+      out.push(it)
+      continue
+    }
 
-      if (!list) {
-        // An empty heading right above owns the list; otherwise the text above the table names it.
-        const above = out.at(-1)
-        if (above && !above.tables.length) list = above
-        else out.push((list = { title: s.parent, tables: [], level: 0, parent: s.parent }))
+    const { rows, spanRows, confs } = it
+    // Header: the lines above the first case or judge. A later page has one only if it repeats the "STT" line.
+    const sameHeader = (r: string[]) => !!list?.header.length && r.join('|') === list.header[0].join('|')
+    const isSection = (r: string[], i: number) => spanRows.has(i) && isSectionRow(r[0] ?? '')
+    let head = rows.findIndex((r, i) => numbered(r) || isJudgeRow(r) || isSection(r, i))
+    if (head < 0) head = Math.min(1, rows.length)
+    if (list && head > 0 && !isListHeader(rows[0]) && !sameHeader(rows[0])) head = 0
+    const header = rows.slice(0, head)
+    const firstCase = rows.slice(head).find(numbered)
+    if (list && head > 0 && textBetween && !fresh && /^0*1\.?$/.test(firstCase?.[0]?.trim() ?? '') && list.last >= 1 && !isJudgeRow(rows[head])) {
+      // another list with its own title, header and numbering
+      judge = ''
+      list = undefined
+    }
+    textBetween = false
+    if (!list && !judge && !rows.some(isJudgeRow)) {
+      out.push(it)
+      continue
+    }
+
+    const continues = list?.table && list.width >= (rows[0]?.length ?? 0) && (!head || sameHeader(rows[0]))
+    if (!continues) {
+      const kept: Table = head ? header : (list?.header ?? [])
+      const width = Math.max(rows[0]?.length ?? 0, kept[0]?.length ?? 0)
+      list = { header: kept, width, own: judgeColumn(kept.length ? kept : rows.filter(isListHeader).slice(0, 1)), last: list?.last ?? 0 }
+      const top = kept.map((r, i) => (list!.own < 0 ? [...r, i ? '' : JUDGE_HEADING] : [...r]))
+      list.table = { ...it, rows: top, spanRows: new Set([...spanRows].filter((i) => i < head)), confs: undefined }
+      if (confs) list.table.confs = top.map((_, i) => (head ? [...(confs[i] ?? [])] : []))
+      out.push(list.table)
+    }
+    const { table, width, own } = list!
+    const target = table!
+    for (let i = head; i < rows.length; i++) {
+      const r = rows[i]
+      const name = judgeOf(soleText(r))
+      if (name) {
+        judge = name
+        fresh = true
+        sectionsFirst ??= false
+        continue
       }
-      const last = list.tables.at(-1)
-      if (last && (!head.length || key(last.slice(0, head.length)) === key(head))) {
-        const index = list.tables.length - 1
-        if (confs || list.confs?.[index]) {
-          list.confs ??= []
-          while (list.confs.length <= index) list.confs.push([])
-          while (list.confs[index].length < last.length) list.confs[index].push([])
-          list.confs[index].push(...(confs?.slice(header.length) ?? rows.map(() => [])))
-        }
-        last.push(...rows)
-      } else {
-        list.tables.push([...head, ...rows])
-        if (confs) {
-          list.confs ??= []
-          while (list.confs.length < list.tables.length - 1) list.confs.push([])
-          list.confs.push(confs)
-        }
+      const section = isSection(r, i)
+      if (section) newSection()
+      if (numbered(r)) {
+        list!.last = Number.parseInt(r[0])
+        fresh = false
       }
+      const cells = [...r, ...Array(Math.max(0, width - r.length)).fill('')]
+      const isCase = numbered(r) || r.slice(1).filter((v) => v.trim()).length >= 2 // not a signature or a total
+      if (isListHeader(r)) {
+        // a second list lower in the same sheet
+        if (!fresh && /^0*1\.?$/.test(rows.slice(i + 1).find((x) => numbered(x) || isJudgeRow(x))?.[0]?.trim() ?? '')) judge = ''
+        if (own < 0) cells.push(JUDGE_HEADING)
+      } else if (own < 0) cells.push(isCase && !section ? judge : '')
+      else if (isCase && !section && !cells[own]?.trim()) cells[own] = judge
+      if (spanRows.has(i)) target.spanRows.add(target.rows.length)
+      if (confs || target.confs) {
+        target.confs ??= []
+        while (target.confs.length < target.rows.length) target.confs.push([])
+        target.confs.push([...(confs?.[i] ?? [])])
+      }
+      target.rows.push(cells)
     }
   }
   return out
 }
 
-const judgeColumn = (header: Table) =>
-  header[0].findIndex((_, c) => /thẩm phán/i.test(header.map((r) => r[c] ?? '').join(' ').normalize('NFC').replace(/\s+/g, ' ')))
-
 /** Group extracted blocks/items into sections, splitting merged section rows and joining page-split tables. */
-export function buildSections(items: Item[]): Section[] {
-  const sections: OpenSection[] = []
+export function buildSections(source: Item[]): Section[] {
+  const items = assignJudges(source)
+  const sections: (Section & { level: number })[] = []
   let current: Section | null = null
   let lastPara = ''
   const hasHeadings = items.some((i) => i.kind === 'h')
   const open = (title: string, level = 0) => {
-    sections.push({ title, tables: [], level, parent: lastPara.length <= 120 ? lastPara : '' })
+    sections.push({ title, tables: [], level })
     current = sections[sections.length - 1]
   }
   const tableConfs = (section: Section, index: number) => {
@@ -352,9 +435,8 @@ export function buildSections(items: Item[]): Section[] {
   // Headings without tables are dropped, except siblings of table headings
   // ("Danh sách hồ sơ tạm đình chỉ …: Không có.") so every report yields the same sheets.
   const lead = (t: string) => t.replace(/^[^\p{L}\d]+/u, '').split(/\s+/).slice(0, 2).join(' ').toLowerCase()
-  const folded = foldJudgeGroups(sections)
-  const owners = folded.filter((s) => s.tables.length)
-  const result: Section[] = folded
+  const owners = sections.filter((s) => s.tables.length)
+  const result: Section[] = sections
     .filter((s) => s.tables.length || owners.some((o) => o.level === s.level && lead(o.title) === lead(s.title)))
     .map(({ title, tables, confs }) => (confs ? { title, tables, confs } : { title, tables }))
   result.forEach((s, i) => (s.title = s.title.replace(/[\s:]+$/, '') || `Mục ${i + 1}`))

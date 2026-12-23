@@ -194,6 +194,11 @@ export function PeriodCompare() {
                 nguyên mục: <b>{comparison.result.kept}</b> · Thiếu số thụ lý:{' '}
                 <b>{comparison.result.noCaseNo.length}</b>
               </p>
+              {comparison.result.sameList && (
+                <p className="muted">
+                  Mỗi kỳ chỉ có một danh sách, nên coi “{comparison.result.sameList[0]}” và “{comparison.result.sameList[1]}” là cùng một mục.
+                </p>
+              )}
             </div>
             <div className="report-export-bar">
               <ExportButtons title="So sánh hai kỳ" sheets={comparison.sheets} />

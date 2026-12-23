@@ -386,3 +386,14 @@ describe('searchIndex', () => {
     expect(roundTrip[0].tables[0][1]).toEqual(['tap-1.docx', '', '50', '50/2026/TLST-DS', 'Trần Văn Đích'])
   })
 })
+
+it('finds the cases of a judge named above them, in Word and in a hand-made Excel list', () => {
+  const list = [['STT', 'SỐ THỤ LÝ'], ['THẨM PHÁN LÊ VĂN MẪU', ''], ['1', '911/ZZ'], ['2', '912/ZZ'], ['THẨM PHÁN ĐỖ THỊ THỬ', ''], ['3', '913/ZZ']]
+  const index = createSearchIndex([
+    { path: 'a.docx', kind: 'items', items: [{ kind: 't', rows: list, spanRows: new Set([1, 4]) }] },
+    { path: 'b.xlsx', kind: 'sections', sections: [{ title: 'Tồn', tables: [[['TÒA ÁN MẪU', 'TÒA ÁN MẪU'], ['', ''], ...list]] }] },
+  ])
+  const found = search(index, 'lê văn mẫu').hits
+  expect(found.map((h) => [h.filePath, h.cells[1]])).toEqual([['a.docx', '911/ZZ'], ['a.docx', '912/ZZ'], ['b.xlsx', '911/ZZ'], ['b.xlsx', '912/ZZ']])
+  expect(index.files[1].records.at(-1)).toMatchObject({ section: 'THẨM PHÁN ĐỖ THỊ THỬ', colHeaders: ['STT', 'SỐ THỤ LÝ'], caseNoCol: 1 })
+})
