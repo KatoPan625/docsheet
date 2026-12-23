@@ -19,6 +19,8 @@ export function prepareTables(body: HTMLElement, xml: Document) {
   rows.forEach((row, index) => {
     const props = Array.from(source[index]?.children ?? []).find(c => c.localName === 'trPr')
     if (enabled(props, 'cantSplit')) row.style.breakInside = 'avoid'
+    const lines = Array.from(source[index]?.getElementsByTagName('w:p') ?? [])
+    if (lines.length && lines.every(p => enabled(p, 'keepNext'))) row.style.breakAfter = 'avoid'
     if (enabled(props, 'tblHeader')) row.closest('table')!.createTHead().append(row)
   })
 }

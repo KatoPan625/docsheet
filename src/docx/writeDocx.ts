@@ -37,6 +37,7 @@ export type WordTable = Extract<Item, { kind: 't' }> & {
   merges?: Merge[]
   styles?: CellStyle[][]
   fontSize?: number // points, 13 by default
+  keepNext?: Set<number> // rows that stay on the page of the row below
 }
 
 function cellProperties(style?: CellStyle) {
@@ -47,10 +48,11 @@ function cellProperties(style?: CellStyle) {
 }
 
 function paragraph(text: string, options: CellStyle & {
-  center?: boolean, level?: number, cell?: boolean, firstLine?: number, justify?: boolean, fontSize?: number
+  center?: boolean, level?: number, cell?: boolean, firstLine?: number, justify?: boolean, fontSize?: number, keepNext?: boolean
 } = {}) {
-  const { bold, center, level, cell, firstLine, justify, fontSize } = options
+  const { bold, center, level, cell, firstLine, justify, fontSize, keepNext } = options
   const style = level ? `<w:pStyle w:val="Heading${level}"/>` : ''
+  const keep = keepNext ? '<w:keepNext/>' : ''
   const alignment = options.align ?? (center ? 'center' : justify ? 'justify' : undefined)
   const align = alignment ? `<w:jc w:val="${alignment === 'justify' ? 'both' : alignment}"/>` : ''
   const spacing = cell ? '<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>' : '<w:spacing w:after="120"/>'
@@ -64,7 +66,7 @@ function paragraph(text: string, options: CellStyle & {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&apos;')
     .split(/\r\n?|\n/).map(line => `<w:t xml:space="preserve">${line}</w:t>`).join('<w:br/>')
-  return `<w:p><w:pPr>${style}${spacing}${indent}${align}${mark}</w:pPr><w:r>${format}${content}</w:r></w:p>`
+  return `<w:p><w:pPr>${style}${keep}${spacing}${indent}${align}${mark}</w:pPr><w:r>${format}${content}</w:r></w:p>`
 }
 
 function table(data: WordTable | WordColumns, width: number) {
@@ -113,7 +115,7 @@ function table(data: WordTable | WordColumns, width: number) {
       const style = formats?.[i]?.[c]
       const content = pair
         ? (c ? pair.right : pair.left).map(l => paragraph(l.text, { bold: l.bold, center: true, cell: true })).join('')
-        : paragraph(row[c] ?? '', formats ? { ...style, cell: true, fontSize } : { bold: header, center: header, cell: true })
+        : paragraph(row[c] ?? '', formats ? { ...style, cell: true, fontSize, keepNext: 'rows' in data && data.keepNext?.has(i) } : { bold: header, center: header, cell: true })
       return `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${horizontal}${vertical}${cellProperties(style)}</w:tcPr>${content}</w:tc>`
     }).join('')
     return `<w:tr><w:trPr><w:cantSplit/>${header ? '<w:tblHeader/>' : ''}</w:trPr>${cells}</w:tr>`

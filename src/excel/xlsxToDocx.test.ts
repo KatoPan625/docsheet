@@ -93,6 +93,8 @@ it('spans bordered group rows, repeats only the real heading and keeps dates who
   expect(xml.match(/<w:tblHeader\/>/g)).toHaveLength(1)
   expect(xml.match(/<w:gridSpan w:val="3"\/>/g)).toHaveLength(1)
   expect(xml).toMatch(/<w:gridSpan w:val="3"\/><w:tcBorders>.*?<w:right .*?NHÓM MẪU SỐ MỘT/)
+  expect(xml.match(/<w:keepNext\/>/g)).toHaveLength(1)
+  expect(xml).toMatch(/<w:p><w:pPr><w:keepNext\/><w:spacing[^]*?NHÓM MẪU SỐ MỘT/)
   const widths = Array.from(xml.matchAll(/<w:gridCol w:w="(\d+)"/g), m => Number(m[1]) / 20)
   expect(widths[1]).toBeGreaterThan(8 * 6.5 + 2 * 3.6 + 5.7)
   expect(widths.reduce((a, b) => a + b)).toBeCloseTo(728.5, 0)

@@ -205,6 +205,8 @@ function sheetSection(ws: ExcelJS.Worksheet, counts: Counts): WordSection | unde
     const item: WordTable = {
       kind: 't', rows: data, widths, spanRows: new Set(), styles: formats,
       headerCount: headers,
+      // A title inside the table, such as a judge's name, must not end a page alone.
+      keepNext: new Set(data.flatMap((row, i) => i < data.length - 1 && row.filter(s => s.trim()).length === 1 ? [i] : [])),
       merges: merges.filter(m => m.r0 >= start && m.r0 < end)
         .map(m => ({ ...m, r0: m.r0 - start, r1: m.r1 - start })),
     }
