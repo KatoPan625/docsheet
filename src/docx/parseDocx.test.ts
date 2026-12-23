@@ -287,3 +287,17 @@ it('reads the judge line when OCR drops diacritics from the labels', () => {
   })
   expect(reportInfoFromLines(['Họ và tên Thẩm phán: TRẦN VĂN BÌNH'])).toEqual({ judge: 'Trần Văn Bình', unit: undefined })
 })
+
+it('folds judge rows of one table into a column, across a page break and with OCR data', () => {
+  const conf = (n: number) => ({ conf: n, src: [] })
+  const sections = buildSections([
+    { kind: 'p', text: 'Danh sách mẫu' },
+    { kind: 't', spanRows: new Set([1, 3]), rows: [['STT', 'Tên'], ['THẨM PHÁN LÊ VĂN MẪU', ''], ['1', 'An'], ['THẨM PHÁN ĐỖ THỊ THỬ', ''], ['2', 'Bình']],
+      confs: [[], [], [undefined, conf(90)], [], [undefined, conf(80)]] },
+    { kind: 't', spanRows: new Set([1]), rows: [['3', 'Chi'], ['THẨM PHÁN VÕ GIẢ', ''], ['4', 'Dung']] },
+  ])
+  expect(sections.map(({ title, tables }) => ({ title, tables }))).toEqual([{ title: 'Danh sách mẫu', tables: [[
+    ['STT', 'Tên', 'THẨM PHÁN'], ['1', 'An', 'Lê Văn Mẫu'], ['2', 'Bình', 'Đỗ Thị Thử'], ['3', 'Chi', 'Đỗ Thị Thử'], ['4', 'Dung', 'Võ Giả'],
+  ]] }])
+  expect(sections[0].confs![0].map((r) => r[1]?.conf)).toEqual([undefined, 90, 80, undefined, undefined])
+})

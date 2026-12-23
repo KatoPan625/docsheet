@@ -1,7 +1,7 @@
 import { sheetNames } from '../docx/parseDocx'
 import type { Sheet } from '../excel/xlsx'
 import type { Group, Row } from '../merge/merge'
-import { caseTypeCode, COURT_REPORT, detectRoles, type Roles, type Template } from './template'
+import { caseDateColumn, caseTypeCode, COURT_REPORT, detectRoles, type Roles, type Template } from './template'
 
 export interface Facts {
   judge: string // report header judge, else first line of the THẨM PHÁN cell, else file name
@@ -9,6 +9,7 @@ export interface Facts {
   caseType: string // short code (DS, HS…)
   year: string // year of "Số, ngày thụ lý"
   caseNo: string
+  caseDate: string // text of a separate "Ngày thụ lý" column
 }
 
 export type SortKey = 'original' | 'year' | 'judge' | 'type'
@@ -44,12 +45,13 @@ const NO_VALUE = '(trống)'
 /** unique, Vietnamese order, "(trống)" last */
 const sortVals = (xs: string[]) => [...new Set(xs.map((x) => x || NO_VALUE))].sort((a, b) => (a === NO_VALUE ? 1 : b === NO_VALUE ? -1 : collator.compare(a, b)))
 
-export function factsOf(r: Row, roles: Roles, template: Template = COURT_REPORT): Facts {
+export function factsOf(r: Row, roles: Roles, template: Template = COURT_REPORT, dateCol = -1): Facts {
   const cell = (i: number) => (i >= 0 ? (r.cells[i] ?? '').trim() : '')
   const caseNo = cell(roles.caseNo)
+  const caseDate = cell(dateCol)
   const year =
     caseNo.match(/^\s*\d+\s*\/\s*(\d{4})\b/)?.[1] ?? // 123/2026/TLST-DS
-    caseNo.match(/\b\d{1,2}\/\d{1,2}\/(\d{4})\b/)?.[1] ?? // 45 ngày 10/6/2020
+    `${caseNo} ${caseDate}`.match(/\b\d{1,2}\/\d{1,2}\/(\d{4})\b/)?.[1] ?? // 45 ngày 10/6/2020
     ''
   const tableJudge = cell(roles.judge).split('\n')[0].trim()
   // a report signed by several judges ("A; B"): the row's own THẨM PHÁN cell says who handles the case
@@ -60,6 +62,7 @@ export function factsOf(r: Row, roles: Roles, template: Template = COURT_REPORT)
     caseType: caseTypeCode(cell(roles.caseType), template),
     year,
     caseNo,
+    caseDate,
   }
 }
 
@@ -124,7 +127,8 @@ export function deadlineOf(caseNoText: string, code: string, template: Template,
 export function buildReport(groups: Group[], view: View, template: Template = COURT_REPORT): Report {
   const prepared = groups.map((g) => {
     const roles = detectRoles(g.header, template)
-    return { g, roles, rows: g.rows.map((r) => ({ r, f: factsOf(r, roles, template) })) }
+    const dateCol = caseDateColumn(g.header, roles.caseNo)
+    return { g, roles, rows: g.rows.map((r) => ({ r, f: factsOf(r, roles, template, dateCol) })) }
   })
   const all = prepared.flatMap((p) => p.rows.map((x) => x.f))
   const options = { judges: sortVals(all.map((f) => f.judge)), caseTypes: sortVals(all.map((f) => f.caseType)), years: sortVals(all.map((f) => f.year)) }
@@ -136,6 +140,8 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
     return { ...p, rows }
   })
 
+  // Files without a report header line have nothing to put in these columns.
+  const infoCols = view.infoCols && groups.some((g) => g.rows.some((r) => r.info.judge || r.info.unit))
   const titles = groups.map((g) => g.title)
   const names = sheetNames(titles)
   const longNames = sheetNames(titles, 100)
@@ -145,11 +151,11 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
   const seen = new Map<string, { sheet: Sheet; row: number; col: number; where: string }[]>()
 
   const sheets: Sheet[] = shownGroups.map(({ g, roles, rows }, gi) => {
-    const header = g.header.map((h, i) => (view.infoCols ? [...h, i === 0 ? 'Thẩm phán (theo báo cáo)' : '', i === 0 ? 'Đơn vị' : ''] : h))
+    const header = g.header.map((h, i) => (infoCols ? [...h, i === 0 ? 'Thẩm phán (theo báo cáo)' : '', i === 0 ? 'Đơn vị' : ''] : h))
     const sttCol = (g.header[0]?.[0] ?? '').trim().toLocaleLowerCase('vi') === 'stt'
     const data = rows.map(({ r, f }, i) => {
       const cells = sttCol ? [String(i + 1), ...r.cells.slice(1)] : [...r.cells]
-      return view.infoCols ? [...cells, r.info.judge ?? '', f.unit] : cells
+      return infoCols ? [...cells, r.info.judge ?? '', f.unit] : cells
     })
     const first = 2 + header.length // title, blank, header lines
     const sheet: Sheet = {
@@ -198,7 +204,7 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
         }
       })
       if (f.caseNo) {
-        const deadline = check && deadlineOf(f.caseNo, f.caseType, template, asOf)
+        const deadline = check && deadlineOf(`${f.caseNo} ${f.caseDate}`, f.caseType, template, asOf)
         if (deadline && config && deadline.daysLeft <= config.warnDays) {
           const { daysLeft, due } = deadline
           if (daysLeft < 0) {
@@ -209,7 +215,8 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
             mark(row, roles.caseNo, 'warn', daysLeft === 0 ? `Hết hạn hôm nay (${due})` : `Còn ${daysLeft} ngày đến hạn (${due})`)
           }
         }
-        const k = caseKey(f.caseNo)
+        // a bare "45" is unique only together with its date
+        const k = caseKey(/\/\s*\d{4}/.test(f.caseNo) ? f.caseNo : `${f.caseNo} ${f.caseDate}`)
         seen.set(k, [...(seen.get(k) ?? []), { sheet, row, col: roles.caseNo, where: `${sheet.name}, STT ${sheet.rows[row][0]} (${r.file})` }])
       }
     })

@@ -129,7 +129,7 @@ function parseTable(tbl: Element): { rows: Table; spanRows: Set<number> } {
   return { rows, spanRows }
 }
 
-const isSectionRow = (text: string) =>
+export const isSectionRow = (text: string) =>
   ROMAN.test(text) ||
   ARABIC.test(text) ||
   (/\p{L}/u.test(text) && text === text.toLocaleUpperCase('vi') && text.length <= 80)
@@ -203,14 +203,75 @@ export function documentXmlToItems(xml: string): Item[] {
   return items
 }
 
+type OpenSection = Section & { level: number; parent: string }
+const JUDGE_GROUP = /^\s*thẩm\s+phán\s*:?\s+(\p{L}[\p{L}\s.]*)$/iu
+
+/**
+ * "THẨM PHÁN NGUYỄN VĂN A" above that judge's cases is a group inside one list, not a section of its own:
+ * put the groups back into one table and keep the name in a "THẨM PHÁN" column.
+ */
+function foldJudgeGroups(sections: OpenSection[]): OpenSection[] {
+  const out: OpenSection[] = []
+  let list: OpenSection | undefined // the section that collects the current run of judges
+  for (const s of sections) {
+    const name = JUDGE_GROUP.exec(s.title.normalize('NFC'))?.[1]
+    if (!name) {
+      out.push(s)
+      list = undefined
+      continue
+    }
+    const judge = titleCase(name.replace(/\s+/g, ' ').trim())
+    for (const [ti, t] of s.tables.entries()) {
+      const n = firstDataRow(t, t.length)
+      const header = t.slice(0, n === t.length ? 1 : n)
+      const width = header[0]?.length ?? t[0].length
+      const own = header.length ? judgeColumn(header) : -1
+      const add = own < 0 ? [''] : []
+      const rows = t.slice(header.length).map((r) => (own < 0 ? [...r, judge] : r.map((c, i) => (i === own && !c.trim() ? judge : c))))
+      const confs = s.confs?.[ti] && t.map((_, i) => [...Array.from({ length: width }, (_, c) => s.confs![ti][i]?.[c]), ...add.map(() => undefined)])
+      const head = header.map((r, i) => (own < 0 ? [...r, i ? '' : 'THẨM PHÁN'] : r))
+      const key = (h: Table) => h.map((r) => r.join('|').replace(/\s+/g, ' ')).join('\n')
+
+      if (!list) {
+        // An empty heading right above owns the list; otherwise the text above the table names it.
+        const above = out.at(-1)
+        if (above && !above.tables.length) list = above
+        else out.push((list = { title: s.parent, tables: [], level: 0, parent: s.parent }))
+      }
+      const last = list.tables.at(-1)
+      if (last && (!head.length || key(last.slice(0, head.length)) === key(head))) {
+        const index = list.tables.length - 1
+        if (confs || list.confs?.[index]) {
+          list.confs ??= []
+          while (list.confs.length <= index) list.confs.push([])
+          while (list.confs[index].length < last.length) list.confs[index].push([])
+          list.confs[index].push(...(confs?.slice(header.length) ?? rows.map(() => [])))
+        }
+        last.push(...rows)
+      } else {
+        list.tables.push([...head, ...rows])
+        if (confs) {
+          list.confs ??= []
+          while (list.confs.length < list.tables.length - 1) list.confs.push([])
+          list.confs.push(confs)
+        }
+      }
+    }
+  }
+  return out
+}
+
+const judgeColumn = (header: Table) =>
+  header[0].findIndex((_, c) => /thẩm phán/i.test(header.map((r) => r[c] ?? '').join(' ').normalize('NFC').replace(/\s+/g, ' ')))
+
 /** Group extracted blocks/items into sections, splitting merged section rows and joining page-split tables. */
 export function buildSections(items: Item[]): Section[] {
-  const sections: (Section & { level: number })[] = []
+  const sections: OpenSection[] = []
   let current: Section | null = null
   let lastPara = ''
   const hasHeadings = items.some((i) => i.kind === 'h')
   const open = (title: string, level = 0) => {
-    sections.push({ title, tables: [], level })
+    sections.push({ title, tables: [], level, parent: lastPara.length <= 120 ? lastPara : '' })
     current = sections[sections.length - 1]
   }
   const tableConfs = (section: Section, index: number) => {
@@ -291,8 +352,9 @@ export function buildSections(items: Item[]): Section[] {
   // Headings without tables are dropped, except siblings of table headings
   // ("Danh sách hồ sơ tạm đình chỉ …: Không có.") so every report yields the same sheets.
   const lead = (t: string) => t.replace(/^[^\p{L}\d]+/u, '').split(/\s+/).slice(0, 2).join(' ').toLowerCase()
-  const owners = sections.filter((s) => s.tables.length)
-  const result: Section[] = sections
+  const folded = foldJudgeGroups(sections)
+  const owners = folded.filter((s) => s.tables.length)
+  const result: Section[] = folded
     .filter((s) => s.tables.length || owners.some((o) => o.level === s.level && lead(o.title) === lead(s.title)))
     .map(({ title, tables, confs }) => (confs ? { title, tables, confs } : { title, tables }))
   result.forEach((s, i) => (s.title = s.title.replace(/[\s:]+$/, '') || `Mục ${i + 1}`))

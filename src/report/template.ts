@@ -159,7 +159,22 @@ export function detectRoles(header: string[][], t: Template = COURT_REPORT): Rol
     }
     return -1
   }
-  return { caseNo: find(t.columns.caseNo), caseType: find(t.columns.caseType), judge: find(t.columns.judge) }
+  let caseNo = find(t.columns.caseNo)
+  // Separate "SỐ THỤ LÝ" and "NGÀY THỤ LÝ" columns: the number identifies a case, not the date.
+  if (caseNo >= 0 && !/\bso\b/.test(foldedCols[caseNo])) {
+    const number = foldedCols.findIndex((c) => c.includes('so thu ly'))
+    if (number >= 0) caseNo = number
+  }
+  return { caseNo, caseType: find(t.columns.caseType), judge: find(t.columns.judge) }
+}
+
+/** The column holding only the acceptance date, when it is separate from the case number; else -1. */
+export function caseDateColumn(header: string[][], caseNo: number): number {
+  const width = Math.max(0, ...header.map((r) => r.length))
+  for (let c = 0; c < width; c++) {
+    if (c !== caseNo && fold(header.map((r) => r[c] ?? '').join(' ')).includes('ngay thu ly')) return c
+  }
+  return -1
 }
 
 export function caseTypeCode(value: string, t: Template = COURT_REPORT): string {

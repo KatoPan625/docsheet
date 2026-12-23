@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs'
 import { sectionsToDocx, type CellStyle, type WordSection, type WordTable } from '../docx/writeDocx'
 import { cellText, displayValue } from './cellText'
+import { lineCount, wordWidth } from './textWidth'
 import { headerCount, type Merge } from './xlsx'
 
 interface Counts {
@@ -108,35 +109,6 @@ function format(cell?: ExcelJS.Cell): CellStyle {
 }
 
 const bordered = (style: CellStyle) => Object.values(style.borders ?? {}).some(Boolean)
-
-// Estimated Times New Roman 13 advance of the longest unbreakable word.
-function wordWidth(text: string) {
-  let longest = 0
-  for (const word of text.split(/\s+|(?<=-)/)) {
-    let width = 0
-    for (const char of word.normalize('NFC')) width += /\d/.test(char) ? 6.5 : /\p{Lu}/u.test(char) ? 9.6 : /[/.,:;|()-]/.test(char) ? 4.4 : 6.6
-    longest = Math.max(longest, width)
-  }
-  return longest
-}
-
-/** Estimated number of lines of a cell, wrapped word by word. */
-function lineCount(text: string, width: number) {
-  let lines = 0
-  for (const line of text.split('\n')) {
-    lines++
-    let used = 0
-    for (const word of line.split(/(?<=[\s-])/)) {
-      const w = wordWidth(word)
-      if (used && used + w > width) {
-        lines++
-        used = 0
-      }
-      used += w + (/\s$/.test(word) ? 3.3 : 0)
-    }
-  }
-  return lines
-}
 
 /** Keep Excel's proportions, but take slack from wide columns so that words and dates are not cut. */
 function fitWords(widths: number[], words: number[], available: number) {

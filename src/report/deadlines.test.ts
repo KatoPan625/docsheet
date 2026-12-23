@@ -69,3 +69,12 @@ it.each([
 ])('rejects invalid deadlines %#', value => {
   expect(() => parse(value)).toThrow()
 })
+
+it('takes the date from a separate acceptance-date column', () => {
+  const { groups } = groupFiles([{ name: 'Mẫu', sections: [{ title: 'Danh sách', tables: [[
+    ['STT', 'SỐ THỤ LÝ', 'NGÀY\nTHỤ LÝ', 'Loại án'], ['1', '7/2024/TLST-DS', '28/01/2024', 'DS'],
+  ]] }] }])
+  const report = buildReport(groups, view, template)
+  expect(report.deadlines).toEqual({ overdue: 1, soon: 0 })
+  expect(report.sheets[0].marks).toMatchObject([{ col: 1, msg: 'Quá hạn 1 ngày (hạn 28/02/2024)' }])
+})

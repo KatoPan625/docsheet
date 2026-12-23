@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs'
 import { cellText } from './cellText'
+import { lineCount, textWidth, wordWidth } from './textWidth'
 import type { Row } from '../merge/merge'
 import { type CellOcr, sheetNames, type Section, type Table } from '../docx/parseDocx'
 
@@ -84,6 +85,78 @@ export function headerMerges(s: Sheet): Merge[] {
 }
 
 const border = { style: 'thin' } as const
+const POINTS = 5.25 // one unit of Excel column width
+
+/** The sheet's only table: its header lines follow each other and the cases run to the end. */
+function onlyTable(s: Sheet): { header: number; last: number } | undefined {
+  const last = s.headerRows.at(-1)
+  if (last === undefined || s.numeric || s.headerRows.some((r, i) => r !== s.headerRows[0] + i)) return
+  return s.rows.slice(last + 1).every((r) => r.length) ? { header: s.headerRows[0], last } : undefined
+}
+
+const FULL_DATE = /^(\d{2})\/(\d{2})\/(\d{4})$/
+function realDate(text: string): Date | undefined {
+  const m = FULL_DATE.exec(text)
+  if (!m) return
+  const date = new Date(Date.UTC(+m[3], +m[2] - 1, +m[1]))
+  return +m[3] >= 1900 && date.getUTCDate() === +m[1] && date.getUTCMonth() === +m[2] - 1 ? date : undefined
+}
+
+// Total width of a sheet. Printed on one landscape A4 page width, size 13 then comes out at about 9.5.
+const PAGE_UNITS = 200
+
+/** Column widths in Excel units: the longest word first, then whatever makes the rows shortest. */
+function columnWidths(s: Sheet, count: number): number[] {
+  const heads = new Set(s.headerRows)
+  const rows = s.rows.map((r, i) => ({ r, bold: heads.has(i) ? 1.1 : 1 })).filter(({ r }, i) => r.length && !(s.hasTitle && i === 0))
+  // width of every line of every cell, in points
+  const lines = Array.from({ length: count }, (_, c) => rows.map(({ r, bold }) => (r[c] ?? '').split('\n').map((l) => textWidth(l) * bold)))
+  const units = (points: number) => Math.ceil((points + 8) / POINTS)
+  const widths: number[] = []
+  const limits: number[] = []
+  for (let c = 0; c < count; c++) {
+    const word = Math.max(22, ...rows.map(({ r, bold }) => wordWidth(r[c] ?? '') * bold))
+    // Headings may wrap to about three lines; they must not widen a column of short values.
+    const natural = Math.max(...rows.map(({ bold }, i) => Math.max(...lines[c][i]) / (bold > 1 ? 3 : 1)))
+    limits.push(Math.min(60, units(Math.max(word, natural))))
+    widths.push(Math.min(limits[c], 45, units(word)))
+  }
+  const height = (c: number, row: number, width: number) => {
+    let n = 0
+    for (const w of lines[c][row]) n += Math.max(1, Math.ceil(w / (width * POINTS - 8)))
+    return n
+  }
+  const heights = widths.map((w, c) => rows.map((_, i) => height(c, i, w)))
+  const text = lines.map((cells) => cells.reduce((sum, ls) => sum + ls.reduce((a, b) => a + b, 0), 0))
+  const step = 3
+  for (let left = PAGE_UNITS - widths.reduce((a, b) => a + b, 0); left >= step; left -= step) {
+    const tallest = rows.map((_, i) => {
+      let first = 0
+      let second = 0
+      for (let c = 0; c < count; c++) {
+        if (heights[c][i] > first) [first, second] = [heights[c][i], first]
+        else if (heights[c][i] > second) second = heights[c][i]
+      }
+      return { first, second }
+    })
+    let best = -1
+    let bestGain = 0
+    for (let c = 0; c < count; c++) {
+      if (widths[c] >= limits[c]) continue
+      // Lines saved over the whole sheet; the amount of wrapped text decides between equal columns.
+      let gain = (0.05 * text[c]) / POINTS * (1 / widths[c] - 1 / (widths[c] + step))
+      rows.forEach((_, i) => {
+        const { first, second } = tallest[i]
+        if (heights[c][i] === first && second < first) gain += first - Math.max(second, height(c, i, widths[c] + step))
+      })
+      if (gain > bestGain) [best, bestGain] = [c, gain]
+    }
+    if (best < 0) break
+    widths[best] = Math.min(limits[best], widths[best] + step)
+    heights[best] = rows.map((_, i) => height(best, i, widths[best]))
+  }
+  return widths
+}
 
 export async function sheetsToXlsx(sheets: Sheet[]): Promise<Blob> {
   const wb = new ExcelJS.Workbook()
@@ -92,6 +165,32 @@ export async function sheetsToXlsx(sheets: Sheet[]): Promise<Blob> {
     s.rows.forEach((r) => ws.addRow(r.map((v) => cellValue(s, v))))
     const heads = new Set(s.headerRows)
     const width = Math.max(0, ...s.rows.slice(s.hasTitle ? 1 : 0).map((r) => r.length))
+    const table = onlyTable(s)
+    if (table) {
+      const body = s.rows.slice(table.last + 1)
+      for (let c = 0; c < width; c++) {
+        // Real numbers and dates sort and filter correctly in Excel. Mixed columns stay as text.
+        const values = body.map((r) => r[c] ?? '')
+        const stt = c === 0 && /^(stt|#)$/i.test(s.rows[table.header][0]?.trim() ?? '')
+        const dates = values.some(Boolean) && values.every((v) => !v || realDate(v))
+        if (!stt && !dates) continue
+        values.forEach((v, i) => {
+          const cell = ws.getCell(table.last + 2 + i, c + 1)
+          if (stt && /^[1-9]\d{0,5}$/.test(v)) cell.value = Number(v)
+          else if (dates && v) {
+            cell.value = realDate(v)!
+            cell.numFmt = 'dd/mm/yyyy'
+          }
+        })
+      }
+      ws.views = [{ state: 'frozen', ySplit: table.last + 1 }]
+      if (body.length) ws.autoFilter = { from: { row: table.last + 1, column: 1 }, to: { row: s.rows.length, column: width } }
+      ws.pageSetup.printTitlesRow = `${table.header + 1}:${table.last + 1}`
+    }
+    Object.assign(ws.pageSetup, {
+      paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+      margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 },
+    })
     s.rows.forEach((r, i) => {
       if (!r.length || (s.hasTitle && i === 0)) return
       const row = ws.getRow(i + 1)
@@ -103,7 +202,10 @@ export async function sheetsToXlsx(sheets: Sheet[]): Promise<Blob> {
           cell.font = { ...FONT, bold: true }
           cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
           cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8EEF7' } }
-        } else cell.alignment = { vertical: 'top', wrapText: true }
+        } else {
+          const centered = !s.numeric && (typeof cell.value === 'number' || cell.value instanceof Date)
+          cell.alignment = { vertical: 'top', wrapText: true, ...(centered && { horizontal: 'center' as const }) }
+        }
       }
     })
     for (const m of headerMerges(s)) ws.mergeCells(m.r0 + 1, m.c0 + 1, m.r1 + 1, m.c1 + 1)
@@ -116,26 +218,12 @@ export async function sheetsToXlsx(sheets: Sheet[]): Promise<Blob> {
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: MARK_ARGB[level] } }
       cell.note = ms.map((m) => m.msg).join('\n')
     }
-    for (let c = 1; c <= width; c++) {
-      const longest = Math.max(
-        6,
-        ...s.rows
-          .slice(s.hasTitle ? 1 : 0)
-          .map((r) => Math.max(0, ...(r[c - 1] ?? '').split('\n').map((l) => l.length))),
-      )
-      // Times 13 is wider than Calibri 11 (Excel's width unit)
-      ws.getColumn(c).width = Math.min(60, Math.round(longest * 1.2) + 2)
-    }
+    const widths = columnWidths(s, width)
+    widths.forEach((w, i) => (ws.getColumn(i + 1).width = w))
     // Excel does not grow rows for wrapped text in generated files: estimate line count per row
     s.rows.forEach((r, i) => {
       if (!r.length || (s.hasTitle && i === 0)) return
-      const lines = Math.max(
-        1,
-        ...r.map((text, c) => {
-          const perLine = Math.max(1, ((ws.getColumn(c + 1).width ?? 10) - 1) / 1.2)
-          return text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / perLine)), 0)
-        }),
-      )
+      const lines = Math.max(1, ...r.map((text, c) => lineCount(text, (widths[c] * POINTS - 6) / (heads.has(i) ? 1.1 : 1))))
       ws.getRow(i + 1).height = Math.min(409, lines * 17 + 4) // Times 13 ≈ 17pt per line; 409 = Excel max
     })
     if (s.hasTitle) {

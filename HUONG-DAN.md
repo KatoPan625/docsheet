@@ -10,6 +10,8 @@ Trên trang web, file được xử lý ngay trong trình duyệt, không tải 
 |---|---|---|---|
 | Chuyển sang Excel | Chuyển bảng Word, PDF sang Excel | Thả file `.docx`, `.pdf` (kể cả bản scan), bấm **Tải Excel** | `.xlsx`, mỗi mục một sheet, có sheet Thống kê |
 | Chuyển sang Excel | Gộp nhiều báo cáo | Thả nhiều file cùng lúc, gồm cả `.xlsx` cũ | Các mục cùng tên gộp vào một sheet, STT đánh lại |
+| Chuyển sang Excel | Danh sách chia theo thẩm phán | Tự nhận các dòng **THẨM PHÁN …** xen giữa bảng | Một sheet duy nhất, có thêm cột Thẩm phán để lọc và thống kê |
+| Chuyển sang Excel | Dùng ngay trong Excel | Tự có trong file tải về | Dòng tiêu đề đứng yên khi cuộn, có nút lọc ở mỗi cột, in vừa khổ A4 ngang |
 | Chuyển sang Excel | Lọc và sắp xếp | Chọn Thẩm phán, Loại án, Năm thụ lý hoặc Sắp xếp trước khi tải | File chỉ gồm hồ sơ đang hiển thị |
 | Chuyển sang Excel | Kiểm tra dữ liệu | Mở mục **Kiểm tra dữ liệu** | Danh sách ô thiếu số thụ lý, ngày sai, trùng số, OCR kém chắc chắn |
 | Chuyển sang Excel; Đọc ảnh chụp | Sửa ô kèm ảnh gốc | Bấm vào một ô hoặc một dòng lỗi, sửa, bấm **Lưu và xem ô tiếp** | Báo cáo và thống kê tính lại ngay |

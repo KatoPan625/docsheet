@@ -732,7 +732,8 @@ export function ReportPanel({
 
       <SheetList
         sheets={report.sheets}
-        max={200}
+        max={500}
+        openFirst
         onCellSelect={
           onFilesChange
             ? (sheetName, row, col, el) => openCell({ sheetName, row, col }, el)

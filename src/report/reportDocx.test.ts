@@ -7,7 +7,7 @@ import { reportToDocx } from './reportDocx'
 
 it('round trips three statistics tables before a merged list and an empty section', async () => {
   const rows = [['STT', 'Nội dung', ''], ['', 'Tên', 'Chi tiết'], ['1', 'Mẫu', 'Nội dung minh họa']]
-  const stats = statsSheet(['A', 'B'], [[{ judge: 'An', unit: '', caseType: 'DS', year: '2024', caseNo: '1' }], []])
+  const stats = statsSheet(['A', 'B'], [[{ judge: 'An', unit: '', caseType: 'DS', year: '2024', caseNo: '1', caseDate: '' }], []])
   const blob = await reportToDocx('Báo cáo mẫu', [
     { name: 'A', hasTitle: true, rows: [['Mục A'], [], ...rows, [' ']], headerRows: [2, 3],
       marks: [{ row: 4, col: 1, level: 'warn', msg: 'Ghi chú riêng' }] },

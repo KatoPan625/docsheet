@@ -304,16 +304,19 @@ export function Preview({
 export function SheetList({
   sheets,
   max,
+  openFirst = false,
   onCellSelect,
 }: {
   sheets: Sheet[]
   max?: number
+  openFirst?: boolean // show the first sheet that has cases without a click
   onCellSelect?: (sheetName: string, row: number, col: number, trigger: HTMLElement) => void
 }) {
+  const first = openFirst ? sheets.find((s) => !s.numeric && s.rows.length > (s.headerRows.at(-1) ?? 0) + 1)?.name : undefined
   return (
     <div>
       {sheets.map((s) => (
-        <details key={s.name} className="sheet-details">
+        <details key={s.name} className="sheet-details" open={s.name === first}>
           <summary>
             <span className="summary-main">
               <span>

@@ -1,7 +1,7 @@
 import type { Sheet } from '../excel/xlsx'
 import { sectionKey, type Group, type Row } from '../merge/merge'
 import { caseKey, factsOf, type Facts } from '../report/report'
-import { COURT_REPORT, detectRoles, type Template } from '../report/template'
+import { caseDateColumn, COURT_REPORT, detectRoles, type Template } from '../report/template'
 
 type Period = 'Kỳ trước' | 'Kỳ sau'
 type Entry = Facts & { section: string; file: string }
@@ -26,9 +26,10 @@ function indexCases(groups: Group[], period: Period, missing: PeriodResult['noCa
   for (const group of groups) {
     const roles = detectRoles(group.header, template)
     if (roles.caseNo >= 0) hasColumn = true
+    const dateCol = caseDateColumn(group.header, roles.caseNo)
     const title = titleKey(group.title)
     for (const row of group.rows) {
-      const entry = { ...factsOf(row, roles, template), section: group.title, file: row.file }
+      const entry = { ...factsOf(row, roles, template, dateCol), section: group.title, file: row.file }
       const key = caseKey(entry.caseNo)
       if (!key) {
         missing.push({ ...entry, period, row })
