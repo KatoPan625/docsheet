@@ -24,7 +24,7 @@ Trên trang web, file được xử lý ngay trong trình duyệt, không tải 
 | Chuyển sang Excel; Đọc ảnh chụp | Báo cáo Word | Bấm **Tải báo cáo Word** | `.docx` khổ ngang gồm bảng thống kê và danh sách từng mục |
 | Chuyển sang Excel; Đọc ảnh chụp | Mẫu báo cáo riêng | Mở mục **Mẫu báo cáo**, sửa từ khóa tìm cột và mã loại án, bấm **Lưu** | Áp dụng cho các báo cáo trên máy này; xuất và nhập được `.json` |
 | So sánh | Hai danh sách | Chọn file A và B, chọn cột khóa, bấm **So sánh** | Người khớp, thiếu, trùng ở mỗi bên |
-| So sánh | Hai kỳ báo cáo | Chọn **Hai kỳ báo cáo**, thả file kỳ trước và kỳ sau | Hồ sơ mới, không còn trong danh sách, chuyển mục |
+| So sánh | Hai kỳ báo cáo | Chọn **Hai kỳ báo cáo**, thả file kỳ trước và kỳ sau | Hồ sơ mới, không còn trong danh sách, chuyển mục, đổi thẩm phán |
 | Đọc ảnh chụp | Gộp ảnh thành PDF | Thả ảnh, sắp thứ tự bằng nút mũi tên, bấm **Tải PDF** | Một PDF khổ A4, mỗi ảnh một trang |
 | Đọc ảnh chụp | Đọc chữ trong ảnh | Thả ảnh, bấm **Đọc chữ**, sửa nếu cần, bấm **Tải Markdown** hoặc **Chép** | Một file `.md` theo thứ tự ảnh |
 | Đọc ảnh chụp | Lấy bảng trong ảnh | Thả ảnh các trang theo thứ tự, bấm **Lấy bảng ra Excel** | Báo cáo như tab Chuyển sang Excel; bảng tràn trang được nối lại |
@@ -121,4 +121,4 @@ Khi có bản mới, hãy đóng hết các tab DocSheet rồi mở lại.
 - File Word chuyển từ PDF giữ chữ, bảng và bố cục chính; hình ảnh, con dấu, chữ ký, màu và phông gốc không được giữ. Bản scan phải soát lại chữ.
 - Chữ viết tay, ảnh mờ, bản scan nhiều đốm đọc kém.
 - Chữ ký số, mục lục và biểu mẫu của PDF gốc có thể mất sau khi tách hoặc gộp. Thêm lớp chữ cho PDF scan cũng làm chữ ký số không còn hợp lệ.
-- So sánh hai kỳ dựa vào số thụ lý, nên báo cáo phải có cột này.
+- So sánh hai kỳ dựa vào số thụ lý, nên báo cáo phải có cột này. Đổi thẩm phán chỉ được báo khi cả hai kỳ đều ghi tên một thẩm phán cho hồ sơ đó; với bản scan, tên đọc sai dấu cũng có thể bị báo là đổi.

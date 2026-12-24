@@ -190,8 +190,8 @@ export function PeriodCompare() {
               <h3 className="report-title">Kết quả so sánh hai kỳ</h3>
               <p className="report-count">
                 Hồ sơ mới: <b>{comparison.result.added.length}</b> · Không còn trong danh sách:{' '}
-                <b>{comparison.result.removed.length}</b> · Chuyển mục: <b>{comparison.result.moved.length}</b> · Giữ
-                nguyên mục: <b>{comparison.result.kept}</b> · Thiếu số thụ lý:{' '}
+                <b>{comparison.result.removed.length}</b> · Chuyển mục: <b>{comparison.result.moved.length}</b> · Đổi
+                thẩm phán: <b>{comparison.result.judgeChanged.length}</b> · Giữ nguyên mục: <b>{comparison.result.kept}</b> · Thiếu số thụ lý:{' '}
                 <b>{comparison.result.noCaseNo.length}</b>
               </p>
               {comparison.result.sameList && (

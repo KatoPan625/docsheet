@@ -35,5 +35,8 @@ samples/*
 .vercel
 .env*
 
+# local checks that name real documents
+scripts/
+
 # local test images (may hold real data)
 src/test/

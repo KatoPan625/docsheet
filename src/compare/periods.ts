@@ -10,6 +10,7 @@ export interface PeriodResult {
   added: Entry[]
   removed: Entry[]
   moved: (Entry & { before: string; after: string })[]
+  judgeChanged: (Entry & { judgeBefore: string; judgeAfter: string })[] // may also be in moved or kept
   kept: number
   noCaseNo: (Entry & { period: Period; row: Row })[]
   sameList?: [string, string] // two different names taken for one list
@@ -21,8 +22,15 @@ const titleKey = (title: string) => sectionKey(title)
   .replace(/(?<![\p{L}\p{N}_])(?:(?:tháng\s+\d{1,2}|quý\s+(?:[1-4]|iv|iii?|i))\s*(?:\/|năm\s+)\s*|năm\s+)\d{4}(?![\p{L}\p{N}_])/gu, '')
   .replace(/\s+/g, ' ').trim()
 
+/** '' when the report does not say who handles this case: a file name or a list of several judges is no answer. */
+const judgeKey = (judge: string, file: string) => judge === file || /[;,]/.test(judge)
+  ? ''
+  : judge.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim().replace(/^thẩm phán ?:? /, '').replace(/[ .:]+$/, '')
+
+const sameKeys = (a: Map<string, string>, b: Map<string, string>) => a.size === b.size && [...a.keys()].every((k) => b.has(k))
+
 function indexCases(groups: Group[], period: Period, missing: PeriodResult['noCaseNo'], template: Template) {
-  const cases = new Map<string, { entry: Entry; titles: Map<string, string>; files: Set<string> }>()
+  const cases = new Map<string, { entry: Entry; titles: Map<string, string>; judges: Map<string, string>; files: Set<string> }>()
   let hasColumn = false
   for (const group of groups) {
     const roles = detectRoles(group.header, template)
@@ -37,8 +45,10 @@ function indexCases(groups: Group[], period: Period, missing: PeriodResult['noCa
         missing.push({ ...entry, period, row })
         continue
       }
-      const item = cases.get(key) ?? { entry, titles: new Map<string, string>(), files: new Set<string>() }
+      const item = cases.get(key) ?? { entry, titles: new Map<string, string>(), judges: new Map<string, string>(), files: new Set<string>() }
       item.titles.set(title, group.title)
+      const judge = judgeKey(entry.judge, row.file)
+      if (judge) item.judges.set(judge, entry.judge)
       item.files.add(row.file)
       cases.set(key, item)
     }
@@ -52,17 +62,20 @@ function indexCases(groups: Group[], period: Period, missing: PeriodResult['noCa
 }
 
 export function comparePeriods(before: Group[], after: Group[], template: Template = COURT_REPORT): PeriodResult {
-  const result: PeriodResult = { added: [], removed: [], moved: [], kept: 0, noCaseNo: [] }
+  const result: PeriodResult = { added: [], removed: [], moved: [], judgeChanged: [], kept: 0, noCaseNo: [] }
   const prev = indexCases(before, 'Kỳ trước', result.noCaseNo, template)
   const next = indexCases(after, 'Kỳ sau', result.noCaseNo, template)
   // One list per period: another name for the list does not mean that its cases moved.
   const single = before.length === 1 && after.length === 1
   if (single && titleKey(before[0].title) !== titleKey(after[0].title)) result.sameList = [before[0].title, after[0].title]
-  for (const [key, { entry, titles }] of next) {
+  for (const [key, { entry, titles, judges }] of next) {
     const old = prev.get(key)
     if (!old) result.added.push(entry)
-    else if (single || (old.titles.size === titles.size && [...titles.keys()].every((t) => old.titles.has(t)))) result.kept++
+    else if (single || sameKeys(old.titles, titles)) result.kept++
     else result.moved.push({ ...entry, before: old.entry.section, after: entry.section })
+    if (old?.judges.size && judges.size && !sameKeys(old.judges, judges)) {
+      result.judgeChanged.push({ ...entry, judgeBefore: [...old.judges.values()].join('\n'), judgeAfter: [...judges.values()].join('\n') })
+    }
   }
   for (const [key, { entry }] of prev) {
     if (!next.has(key)) result.removed.push(entry)
@@ -84,6 +97,7 @@ export function periodSheets(result: PeriodResult): Sheet[] {
       ['Hồ sơ mới', String(result.added.length)],
       ['Không còn trong danh sách', String(result.removed.length)],
       ['Chuyển mục', String(result.moved.length)],
+      ['Đổi thẩm phán', String(result.judgeChanged.length)],
       ['Giữ nguyên mục', String(result.kept)],
       ['Dòng thiếu số thụ lý', String(result.noCaseNo.length)],
     ]),
@@ -92,6 +106,10 @@ export function periodSheets(result: PeriodResult): Sheet[] {
     sheet('Chuyển mục', [
       [...header, 'Mục trước', 'Mục sau', 'File nguồn'],
       ...result.moved.map((e, i) => [...cells(e, i), e.before, e.after, e.file]),
+    ]),
+    sheet('Đổi thẩm phán', [
+      ['STT', 'Số thụ lý', 'Loại án', 'Thẩm phán trước', 'Thẩm phán sau', 'Mục', 'File nguồn'],
+      ...result.judgeChanged.map((e, i) => [String(i + 1), e.caseNo, e.caseType, e.judgeBefore, e.judgeAfter, e.section, e.file]),
     ]),
     sheet('Thiếu số thụ lý', [
       [...header, 'Mục', 'File nguồn', 'Kỳ', 'STT gốc'],
