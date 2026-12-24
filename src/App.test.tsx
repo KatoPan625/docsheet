@@ -214,7 +214,7 @@ describe('App integrations (H2–H5)', () => {
     mocks.readDocument.mockResolvedValueOnce(makeDocResult('02/2026/TLST-HS'))
     mocks.documentToMarkdown.mockResolvedValueOnce({ markdown: '# Công văn mẫu' })
     await openJob(container, 'Chuyển sang Excel', [docxFile])
-    expect(container.textContent).not.toContain('PDF sang Word')
+    expect(Array.from(container.querySelectorAll('button'), (b) => b.textContent)).not.toContain('PDF sang Word')
     const mdBtnSingle = getButton(container, 'Tải Markdown')
     await act(async () => {
       mdBtnSingle.click()

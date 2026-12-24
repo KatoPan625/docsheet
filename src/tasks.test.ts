@@ -8,7 +8,7 @@ describe('tasksFor', () => {
   it('names the jobs after the kind of file', () => {
     const compareAndSearch = ['So sánh hai danh sách', 'So sánh hai kỳ báo cáo', 'Tìm hồ sơ']
     expect(labels('a.XLSX')).toEqual(['Lọc, gộp, thống kê', 'Chuyển sang PDF', ...compareAndSearch])
-    expect(labels('a.docx')).toEqual(['Chuyển sang Excel', 'Chuyển sang PDF', 'Chuyển sang Markdown', ...compareAndSearch])
+    expect(labels('a.docx')).toEqual(['Chuyển sang Excel', 'Chỉnh định dạng Word', 'Chuyển sang PDF', 'Chuyển sang Markdown', ...compareAndSearch])
     expect(labels('a.pdf')).toEqual([
       'Chuyển sang Excel', 'Chuyển sang Word, Markdown', 'Tách, gộp, xoay trang', 'Tìm được chữ trong PDF scan', ...compareAndSearch,
     ])
@@ -22,6 +22,7 @@ describe('tasksFor', () => {
     )
     expect(names).toEqual({
       convert: ['a.xlsx', 'b.docx', 'c.pdf'],
+      format: ['b.docx'],
       toPdf: ['a.xlsx', 'b.docx'],
       documents: ['b.docx', 'c.pdf'],
       pages: ['c.pdf'],

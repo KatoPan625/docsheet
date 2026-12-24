@@ -181,7 +181,7 @@ describe('SearchTab (S2)', () => {
     expect(container.textContent).toContain('Đã bỏ qua 2 file.')
     const jobs = Array.from(container.querySelectorAll('.task-list .task-label')).map((b) => b.textContent?.trim())
     expect(jobs).toEqual([
-      'Chuyển sang Excel', 'Chuyển sang PDF', 'Chuyển sang Markdown', 'So sánh hai danh sách', 'So sánh hai kỳ báo cáo', 'Tìm hồ sơ',
+      'Chuyển sang Excel', 'Chỉnh định dạng Word', 'Chuyển sang PDF', 'Chuyển sang Markdown', 'So sánh hai danh sách', 'So sánh hai kỳ báo cáo', 'Tìm hồ sơ',
     ])
 
     // Dropping the same folder again on the home screen adds nothing

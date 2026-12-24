@@ -162,7 +162,8 @@ h3 {
 
 .guide-table {
   width: 100%;
-  margin: 0 0 16px;
+  margin-top: 12px;
+  border: 1px solid var(--line);
   border-collapse: collapse;
   font-size: 14px;
   line-height: 1.5;
@@ -170,22 +171,59 @@ h3 {
 
 .guide-table th,
 .guide-table td {
-  padding: 10px 12px 10px 0;
-  border-top: 1px solid var(--line);
-  border-bottom: none;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
 }
 
-.guide-table thead th {
-  border-top: none;
-  color: var(--muted);
-  font-weight: 500;
+.guide-table thead th,
+.guide-group th {
+  background: var(--fill);
+  font-weight: 600;
 }
 
 .guide-table tbody th {
-  width: 36%;
+  width: 32%;
   font-weight: 600;
+}
+
+.guide-table td:nth-child(2) {
+  width: 22%;
+}
+
+.guide-table ol {
+  margin: 0;
+  padding-left: 18px;
+}
+
+@media (max-width: 600px) {
+  /* One block per job: three columns do not fit a phone. */
+  .guide-table thead {
+    display: none;
+  }
+
+  .guide-table tr,
+  .guide-table tbody th,
+  .guide-table td:nth-child(n) {
+    display: block;
+    width: auto;
+    border: none;
+  }
+
+  .guide-table tr {
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .guide-table tbody th,
+  .guide-table td:nth-child(n) {
+    padding: 2px 12px;
+  }
+
+  .guide-table td:nth-child(2) {
+    color: var(--muted);
+  }
 }
 
 /* Buttons */

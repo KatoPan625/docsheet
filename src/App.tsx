@@ -809,6 +809,7 @@ export default function App() {
         {tool('periods', (f) => <PeriodCompare initialFiles={f} />)}
         {tool('images', (f) => <ImageTab initialFiles={f} onClear={() => cleared('images')} onUnsaved={markUnsaved('images')} />)}
         {tool('pages', (f) => <PdfTab initialFiles={f} onClear={() => cleared('pages')} onUnsaved={markUnsaved('pages')} />)}
+        {tool('format', (f) => <WordTab format initialFiles={f} onReplace={replaced('format')} />)}
         {tool('toPdf', (f) => <WordTab initialFiles={f} onReplace={replaced('toPdf')} />)}
         {tool('searchable', (f) => <SearchablePdfTab initialFiles={f} onReplace={replaced('searchable')} />)}
         {tool('documents', (f) => <DocumentsTab files={f} />)}

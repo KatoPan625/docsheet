@@ -17,12 +17,12 @@ Trên trang web, file được xử lý ngay trong trình duyệt, không tải 
 | File | Việc làm được |
 |---|---|
 | Excel (`.xlsx`) | Lọc, gộp, thống kê; chuyển sang PDF hoặc Word; so sánh; tìm hồ sơ |
-| Word (`.docx`) | Chuyển sang Excel, PDF, Markdown; so sánh; tìm hồ sơ |
+| Word (`.docx`) | Chuyển sang Excel, PDF, Markdown; chỉnh định dạng theo Nghị định 30; so sánh; tìm hồ sơ |
 | PDF, kể cả bản scan | Chuyển sang Excel, Word, Markdown; tách, gộp, xoay trang; làm cho tìm được chữ; so sánh; tìm hồ sơ |
 | Ảnh chụp (JPG, PNG, WebP, BMP) | Đọc chữ; lấy bảng ra Excel; ghép ảnh thành PDF |
 | `.doc`, `.xls` cũ | Lưu thành `.docx`, `.xlsx` rồi thả lại |
 
-Thả lẫn nhiều loại file cũng được: mỗi việc chỉ dùng những file nó đọc được và ghi rõ dùng mấy file. Khi thả riêng file Excel, việc **Chuyển sang Excel** có tên **Lọc, gộp, thống kê**. Bản rút gọn của các bảng này nằm ở cuối trang chủ, mục **Hướng dẫn**.
+Thả lẫn nhiều loại file cũng được: mỗi việc chỉ dùng những file nó đọc được và ghi rõ dùng mấy file. Khi thả riêng file Excel, việc **Chuyển sang Excel** có tên **Lọc, gộp, thống kê**. Bản rút gọn, gộp thành một bảng, nằm ở cuối trang chủ, mục **Hướng dẫn cách làm**.
 
 ## Bảng chức năng
 
@@ -56,6 +56,7 @@ Cột đầu là tên việc cần bấm sau khi thả file.
 | Đọc ảnh chụp | Lấy bảng trong ảnh | Thả ảnh các trang theo thứ tự, bấm **Lấy bảng ra Excel** | Báo cáo như việc Chuyển sang Excel; bảng tràn trang được nối lại |
 | Đọc ảnh chụp | Nắn thẳng ảnh chụp giấy tờ | Tự chạy khi thêm ảnh; bấm **Chỉnh góc** nếu máy cắt sai | Giấy được cắt khỏi nền, nắn thẳng, khử bóng trước khi đọc |
 | Tách, gộp, xoay trang | Tách, gộp, xoay, xóa trang | Thả một hay nhiều PDF, sắp xếp trang, bấm **Tải PDF** hoặc **Tách trang đã chọn** | PDF mới, file gốc không đổi |
+| Chỉnh định dạng Word | Chỉnh file Word theo Nghị định 30/2020/NĐ-CP | Thả một file `.docx`, xem lại bản đã chỉnh, bấm **Tải Word** | File mới có đuôi tên `(đã chỉnh)`; câu chữ và số liệu giữ nguyên |
 | Chuyển sang PDF | Chuyển Word, Excel sang PDF trên web | Thả một file `.docx` hoặc `.xlsx`, bấm **Lưu thành PDF** | Lưu PDF trong hộp thoại in. Với Excel, có thể chọn **Tải Word** |
 | Tìm được chữ trong PDF scan | Làm PDF scan tìm được chữ | Thả file, bấm **Tạo PDF tìm được chữ** rồi **Tải PDF** | PDF nhìn y như cũ, bấm Ctrl+F và chép chữ được |
 | Tìm hồ sơ | Tìm hồ sơ trong nhiều file | Thả file hoặc bấm **Chọn thư mục**, gõ số thụ lý hoặc tên | Hồ sơ nằm ở file nào, mục nào, dòng nào; tải được Excel |
@@ -112,6 +113,23 @@ File và phần đã sửa nằm trong trình duyệt của máy đó, tự xóa
 3. Xem hồ sơ quá hạn trong **Kiểm tra dữ liệu**. Đổi **Tính đến ngày** nếu muốn tính tại một ngày khác hôm nay.
 
 Hạn được cộng thẳng từ ngày ghi trong ô số thụ lý, không trừ thời gian gia hạn hay tạm đình chỉ. Đây là công cụ nhắc việc, không thay cho việc tính hạn theo luật.
+
+### Chỉnh định dạng Word
+
+Thả một file `.docx`, bấm **Chỉnh định dạng Word**, xem lại rồi bấm **Tải Word**. Trang chỉnh theo Phụ lục I Nghị định 30/2020/NĐ-CP:
+
+| Phần | Được chỉnh thành |
+|---|---|
+| Trang | A4, lề trên và dưới 2 cm, trái 3 cm, phải 1,5 cm; trang ngang vẫn để ngang |
+| Chữ | Times New Roman, màu đen (chữ trên nền màu giữ nguyên màu) |
+| Lời văn | Cỡ 14, canh đều hai bên, thụt đầu dòng 1,27 cm, cách đoạn 6 pt, giãn dòng từ 1 đến 1,5 |
+| Quốc hiệu, Tiêu ngữ, ngày tháng | Cỡ 13 và 14, hoặc 12 và 13 khi cột hẹp; ngày tháng in nghiêng |
+| Chương, Mục, Điều | Đậm; Chương và Mục canh giữa |
+| Nơi nhận | Cỡ 12 nghiêng đậm, danh sách bên dưới cỡ 11 |
+| Số trang | Giữa lề trên, từ trang 2 |
+| Bảng số liệu | Giữ cỡ chữ; thu lại nếu rộng hơn trang |
+
+Trang không sửa câu chữ, không thêm số 0 vào ngày tháng, không vẽ đường kẻ. Đầu trang, chân trang có chữ riêng được giữ nguyên. Biểu mẫu tố tụng và văn bản của Đảng có quy định riêng: hãy đối chiếu với mẫu. File đã ký số hoặc dùng font cũ (.VnTime, VNI) thì trang báo và không chỉnh. File `.doc` cũ cần lưu thành `.docx` trước.
 
 ### Chuyển Word, Excel sang PDF
 

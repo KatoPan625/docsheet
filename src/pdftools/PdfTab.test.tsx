@@ -26,6 +26,7 @@ function deferred<T>(): Deferred<T> {
 
 const mocks = vi.hoisted(() => ({
   xlsxToDocx: vi.fn(),
+  formatDocx: vi.fn(),
   renderWord: vi.fn(),
   printWord: vi.fn(),
   download: vi.fn<(blob: Blob, name: string) => void>(),
@@ -34,6 +35,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('../excel/xlsxToDocx', () => ({ xlsxToDocx: mocks.xlsxToDocx }))
+vi.mock('../docx/formatDocx', () => ({ formatDocx: mocks.formatDocx }))
 vi.mock('./wordPrint', () => ({ renderWord: mocks.renderWord, printWord: mocks.printWord }))
 
 vi.mock('../download', async (importOriginal) => {
@@ -237,6 +239,18 @@ describe('PdfTab', () => {
     act(() => getButton(container, 'Tải Word').click())
     expect(mocks.download.mock.calls[0][0]).toBe(blob)
     expect(mocks.download.mock.calls[0][1]).toBe(file.name)
+  })
+
+  it('previews and downloads the formatted Word file under a new name', async () => {
+    const blob = new Blob(['Đã chỉnh'])
+    mocks.formatDocx.mockResolvedValueOnce({ blob, notes: ['Đã thu 1 bảng'] })
+    mocks.renderWord.mockResolvedValueOnce({ width: 800, note: '' })
+    act(() => root.render(<WordTab format />))
+    await selectFiles(container, [new File(['a'], 'To trinh.docx')])
+    expect(await mocks.renderWord.mock.calls[0][0].text()).toBe('Đã chỉnh')
+    expect(container.textContent).toContain('Đã thu 1 bảng')
+    act(() => getButton(container, 'Tải Word').click())
+    expect(mocks.download.mock.calls[0]).toEqual([blob, 'To trinh (đã chỉnh).docx'])
   })
 
   it('ignores conversion after switching files and explains legacy xls', async () => {
