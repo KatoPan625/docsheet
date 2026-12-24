@@ -44,6 +44,9 @@ export interface OcrRenderablePage {
   }) => { promise: Promise<void> }
 }
 
+/** A row number read as letters ("l", "I2", "1O"): the row would pass for a header line and its case would be lost. "I", "II" are Roman section numbers. */
+export const isMisreadNumber = (text: string) => /^[\dlI|iOo]{1,4}\.?$/.test(text) && !/^(?:\d+|I+)\.?$/.test(text)
+
 const IDLE_MS = 60_000
 const MAX_WORKERS = 6
 
@@ -341,7 +344,8 @@ export async function ocrPdfPage(page: OcrRenderablePage, ctxInfo: OcrPageContex
         const absX1 = cellSub.x0 + tightX1
         const absY1 = cellSub.y0 + tightY1
 
-        const isNarrowStt = cell.c0 === 0 && cell.c1 === 1 && cell.r0 > 0 && cell.right - cell.left <= 55
+        const isStt = cell.c0 === 0 && cell.c1 === 1 && cell.r0 > 0
+        const isNarrowStt = isStt && cell.right - cell.left <= 55
         // Small text can leave no blank row between two lines (accents touch descenders). One line of 14 pt text is
         // under 16 pt tall, and reading two lines as one silently loses a line.
         const single = inkH / scale <= 16 && isSingleTextLine(dsBin, ds.width, absX0 / 2, absY0 / 2, absX1 / 2, absY1 / 2, dsScale)
@@ -365,8 +369,8 @@ export async function ocrPdfPage(page: OcrRenderablePage, ctxInfo: OcrPageContex
                 blocks = await runRecognize(crop, PSM.SINGLE_CHAR, effDpi, onLoadStatus)
                 mapped = ocrBlocksToTextBoxes(blocks, absX0 * cropZoom, absY0 * cropZoom, padPx, effScale)
               }
-              if (isNarrowStt) {
-                const rawText = mapped.items.map((it) => it.str).join('').trim()
+              const rawText = mapped.items.map((it) => it.str).join('').trim()
+              if (isNarrowStt || (isStt && isMisreadNumber(rawText))) {
                 if (!mapped.items.length || !/^\d+\.?$/.test(rawText)) {
                   const sttZoom = tight.w < 28 || tight.h < 32 ? 2 : cropZoom
                   const sttCrop =

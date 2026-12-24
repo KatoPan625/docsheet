@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { ocrPdfPage, type OcrRenderablePage } from './ocrPdf'
+import { isMisreadNumber, ocrPdfPage, type OcrRenderablePage } from './ocrPdf'
 
 function stubBlankCanvas() {
   const ctx = {
@@ -73,4 +73,9 @@ it('stays compatible with render implementations that ignore intent', async () =
   expect([canvas.width, canvas.height]).toEqual([0, 0])
   expect(res.layout.width).toBe(40)
   expect(res.layout.height).toBe(30)
+})
+
+it('spots row numbers that were read as letters, not words or real numbers', () => {
+  expect(['l', 'I2', '1O', '|.'].every(isMisreadNumber)).toBe(true)
+  expect(['1', '12.', 'I', 'II.', 'STT', 'Tổng', '', '12345l'].some(isMisreadNumber)).toBe(false)
 })
