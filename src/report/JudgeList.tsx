@@ -7,6 +7,12 @@ function JudgeForm({ saved, inFiles }: { saved: string[]; inFiles: string[] }) {
   const [text, setText] = useState(() => saved.join('\n'))
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
+  const [seen, setSeen] = useState(saved)
+  if (seen !== saved) {
+    // the list changed elsewhere (settings import, another tab): keep what is being typed
+    setSeen(saved)
+    setText(text === seen.join('\n') ? saved.join('\n') : parseJudgeNames([text, ...saved].join('\n')).join('\n'))
+  }
   const names = parseJudgeNames(text)
   const merged = parseJudgeNames([...names, ...inFiles].join('\n'))
   const skipped = text.split('\n').filter((l) => l.trim() && !parseJudgeNames(l).length)

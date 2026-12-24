@@ -185,6 +185,13 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
       !config.exclude.some((s) => titleNorm.includes(s.normalize('NFC').toLocaleLowerCase('vi')))
     rows.forEach(({ r, f }, i) => {
       const row = first + i
+      if (r.gap) {
+        const { from, to } = r.gap
+        const col = roles.caseNo >= 0 ? roles.caseNo : Math.min(1, r.cells.length - 1)
+        mark(row, col, 'warn', from
+          ? `STT trong file gốc nhảy từ ${from} sang ${to} ngay trước hồ sơ này: có thể thiếu ${to - from - 1} hồ sơ (${r.file})`
+          : `Danh sách trong file gốc bắt đầu từ STT ${to}, không phải 1: có thể thiếu hồ sơ phía trước (${r.file})`)
+      }
       if (roles.caseNo >= 0 && !f.caseNo) mark(row, roles.caseNo, 'error', 'Thiếu số, ngày thụ lý')
       if (roles.judge >= 0 && !(r.cells[roles.judge] ?? '').trim()) {
         if (r.info.judge) mark(row, roles.judge, 'warn', `Ô thẩm phán trống (theo báo cáo: ${r.info.judge})`)

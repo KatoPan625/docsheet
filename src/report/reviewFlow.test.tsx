@@ -498,6 +498,55 @@ describe('X1 session persistence and X2 corrections UI', () => {
     expect(suggestion()?.textContent).toContain('1 tên thẩm phán có thể đọc sai')
   })
 
+  it('compares a scan with an earlier file, changes only what is ticked, and undoes', async () => {
+    act(() => {
+      root.render(<App />)
+    })
+    const scan = makeOcrDoc()
+    scan.sections[0].tables[0][1][3] = 'Nguyên Văn Giả'
+    mocks.readDocument.mockResolvedValueOnce(scan)
+    await selectFiles(container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement, [new File(['pdf'], 'scan.pdf')])
+    await act(flushAsync)
+
+    const picker = container.querySelector('input[aria-label="File cũ để đối chiếu tên"]') as HTMLInputElement
+    const old = (name: string): DocResult => ({
+      sections: [{ title: 'Cũ', tables: [[['STT', 'Số thụ lý', 'Ghi chú'], ['8', '1/2026/TLST-HS', name]]] }],
+      info: {},
+    })
+    mocks.readDocument.mockResolvedValueOnce(old('Nguyễn Văn Giả'))
+    await selectFiles(picker, [new File(['docx'], 'cu.docx')])
+    await act(flushAsync)
+    expect(container.textContent).toContain('Khớp 1 / 3 hồ sơ scan')
+    expect(container.querySelector('.review-suggestions')).toBeNull() // nothing changed yet
+    const dialog = container.querySelector('dialog.review-dialog[open]') as HTMLDialogElement
+    await act(async () => getButton(dialog, 'Sửa 1 chỗ đã chọn').click())
+    expect(container.textContent).toContain('Nguyễn Văn Giả')
+    expect(container.textContent).not.toContain('Nguyên Văn Giả')
+    await act(async () => getButton(container, 'Hoàn tác').click())
+    expect(container.textContent).toContain('Nguyên Văn Giả')
+  })
+
+  it('imports a settings file, and shows why another file is refused', async () => {
+    act(() => {
+      root.render(<App />)
+    })
+    mocks.readDocument.mockResolvedValueOnce(makeOcrDoc())
+    await selectFiles(container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement, [new File(['pdf'], 'scan.pdf')])
+    await act(flushAsync)
+    await act(async () => getButton(container, 'Xuất cài đặt').click())
+    const [blob] = mocks.download.mock.lastCall as [Blob, string]
+    const settings = { ...JSON.parse(await blob.text()), judges: ['Lê Văn Mẫu'] }
+
+    const picker = container.querySelector('input[aria-label="File cài đặt DocSheet"]') as HTMLInputElement
+    await selectFiles(picker, [new File(['{}'], 'khac.json')])
+    await act(async () => { await new Promise((r) => setTimeout(r)) })
+    expect(container.textContent).toContain('Đây không phải file cài đặt DocSheet')
+    await selectFiles(picker, [new File([JSON.stringify(settings)], 'cai-dat.json')])
+    await act(async () => { await new Promise((r) => setTimeout(r)) })
+    expect(container.textContent).toContain('Đã thêm 1 tên thẩm phán, 0 lỗi đã nhớ. Mẫu báo cáo giữ nguyên.')
+    expect([...container.querySelectorAll('textarea')].some((t) => t.value === 'Lê Văn Mẫu')).toBe(true)
+  })
+
   it('X2: works inside ImageTab and hides Undo after editing another cell', async () => {
     mocks.decodeImage.mockResolvedValue({ width: 100, height: 100, close: vi.fn() } as unknown as ImageBitmap)
     mocks.imagesToSections.mockResolvedValueOnce(makeOcrDoc())

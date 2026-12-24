@@ -874,6 +874,48 @@ export function pagesToItems(pages: PageLayout[]): Item[] {
   return layoutPages(pages).items
 }
 
+const rowNumber = (v = '') => (/^\d+\.?$/.test(v) ? Number.parseInt(v) : 0)
+
+/** Row numbers a scan misread ("11" as "là", "40" as "140"), restored when the rows around them leave only one answer. */
+export function repairRowNumbers(tables: Pick<TableCandidate, 'rows' | 'confs' | 'headerCount'>[]) {
+  let list: string[][] = []
+  let starts: number[] = [] // numbers the list may carry on from: 0 below a header, or where the page before stopped
+  const close = (below: boolean) => {
+    const own = list.map((r) => rowNumber(r[0]))
+    const sure = own.map((n, i) => n > 0 && (own[i - 1] === n - 1 || own[i + 1] === n + 1))
+    let last = -1
+    for (let i = 0; i <= list.length; i++) {
+      if (i < list.length && !sure[i]) continue
+      const from = last < 0 ? starts : [own[last]]
+      const before = i < list.length
+        ? from.find((n) => own[i] - n === i - last)
+        // at the end nothing confirms the number, unless the scan only lost its first digits ("16" read as "6")
+        : from.find((n) => last >= 0 && i - last === 2 && own[last + 1] > 0 && String(n + 1).endsWith(String(own[last + 1])))
+      if (before !== undefined) {
+        for (let k = last + 1; k < i; k++) if ((list[k][0] ?? '').trim().length <= 3) list[k][0] = String(before + k - last)
+      }
+      last = i
+    }
+    const end = rowNumber(list.at(-1)?.[0])
+    starts = below ? [0, ...(end ? [end] : [])] : []
+    list = []
+  }
+  for (const t of tables) {
+    for (const [i, row] of t.rows.entries()) {
+      const header = /^s\s*t/i.test(row[0]?.trim() ?? '')
+      const ocr = t.confs[i]?.some((c) => c)
+      if (ocr && /^s\s*t\s*t?$/i.test(row[0]?.trim() ?? '')) row[0] = 'STT' // "ST", "ST T": the narrow column cuts the word
+      if (header || !ocr || row.slice(1).filter((v) => v.trim()).length < 2) close(header)
+      else list.push(row)
+    }
+  }
+  close(false)
+  for (const t of tables) {
+    const n = t.rows.findIndex((r) => rowNumber(r[0]))
+    if (n >= 0) t.headerCount = n
+  }
+}
+
 export function layoutPages(pages: PageLayout[]) {
   let margins: { left: number; right: number; top: number; bottom: number } | undefined
   const pageTables: TableCandidate[][] = []
@@ -884,6 +926,8 @@ export function layoutPages(pages: PageLayout[]) {
     pageTables.push(tables)
     rawLines.push(groupOutsideLines(page.items, usedItems))
   }
+
+  repairRowNumbers(pageTables.flat())
 
   const cleanLines = removeRepeatedHeaderFooter(
     rawLines,

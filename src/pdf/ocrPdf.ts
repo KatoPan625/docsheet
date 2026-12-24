@@ -236,9 +236,10 @@ function extractSubGray(
   return { buf, w, h, x0: rx0, y0: ry0 }
 }
 
-/** Total length of detected table borders: a page straightened correctly has long, unbroken lines. */
-const gridLength = (g: { hLines: HLine[]; vLines: VLine[] }) =>
-  g.hLines.reduce((s, h) => s + h.x2 - h.x1, 0) + g.vLines.reduce((s, v) => s + v.y2 - v.y1, 0)
+/** How long and unbroken the detected borders are. Squared, because a tilted border is found as several
+ * overlapping pieces whose plain total beats the single straight line they come from. */
+export const gridLength = (g: { hLines: HLine[]; vLines: VLine[] }) =>
+  g.hLines.reduce((s, h) => s + (h.x2 - h.x1) ** 2, 0) + g.vLines.reduce((s, v) => s + (v.y2 - v.y1) ** 2, 0)
 
 /** Render a scanned PDF page to canvas, detect table grids, and run local Vietnamese OCR. */
 export async function ocrPdfPage(page: OcrRenderablePage, ctxInfo: OcrPageContext): Promise<OcrPageResult> {

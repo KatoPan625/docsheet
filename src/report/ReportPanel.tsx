@@ -25,8 +25,11 @@ import {
 } from './corrections'
 import { JudgeList } from './JudgeList'
 import { applyJudgeFixes, findJudgeFixes, namesInTextFiles, parseJudgeNames, type JudgeFix } from './judgeNames'
+import { applyReferenceFixes } from './referenceNames'
+import { ReferenceCheck } from './ReferenceCheck'
 import { buildReport, type Issue, type SortKey, type View } from './report'
 import './review.css'
+import { SettingsBackup } from './SettingsBackup'
 import { TemplateEditor } from './TemplateEditor'
 import { useJudgeNames } from './useJudgeNames'
 import { useTemplate } from './useTemplate'
@@ -622,6 +625,15 @@ export function ReportPanel({
           ))}
         </div>
       )}
+      {onFilesChange && totalOcrPages > 0 && (
+        <ReferenceCheck
+          files={files}
+          onApply={(fixes) => {
+            const cells = new Set(fixes.map((f) => `${Object.values(f.origin).join(':')}:${f.col}`))
+            applyFiles(applyReferenceFixes(files, fixes), cells.size)
+          }}
+        />
+      )}
 
       <div className="filters">
         <MultiPick
@@ -736,6 +748,7 @@ export function ReportPanel({
         )}
         <TemplateEditor />
         <JudgeList inFiles={judgesInFiles} />
+        <SettingsBackup />
         {rememberedRules.length > 0 && (
           <details className="settings-row">
             <summary>

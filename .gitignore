@@ -40,3 +40,8 @@ scripts/
 
 # local test images (may hold real data)
 src/test/
+
+secrets/
+
+# agent worktrees
+.claude/worktrees/

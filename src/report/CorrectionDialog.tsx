@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CorrectionRule, SimilarMatch } from './corrections'
 import type { JudgeFix } from './judgeNames'
+import type { ReferenceFix } from './referenceNames'
 
 export interface CorrectionDialogItem {
   match: SimilarMatch
@@ -226,6 +227,70 @@ export function JudgeDialog({ fixes, onApply, onClose }: { fixes: JudgeFix[] | n
   return (
     <ReviewDialog open={Boolean(fixes)} onClose={onClose}>
       {fixes && <JudgeDialogBody fixes={fixes} onApply={onApply} onClose={onClose} />}
+    </ReviewDialog>
+  )
+}
+
+function ReferenceDialogBody({ fixes, onApply, onClose }: { fixes: ReferenceFix[]; onApply: (selected: ReferenceFix[]) => void; onClose: () => void }) {
+  const [selected, setSelected] = useState<boolean[]>(() => fixes.map((f) => f.marksOnly))
+  const chosen = fixes.filter((_, i) => selected[i])
+
+  return (
+    <div className="cell-dialog-body">
+      <header className="cell-dialog-head">
+        <h3 id="review-dialog-title">Chữ khác với file cũ</h3>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Đóng hộp đối chiếu">
+          <CloseIcon />
+        </button>
+      </header>
+      <p className="muted">So với bản gốc trước khi sửa: file cũ cũng có thể gõ sai. Chỗ khác cả chữ cái chưa được chọn sẵn.</p>
+      <div className="scroll">
+        <table>
+          <tbody>
+            <tr className="head">
+              <td />
+              <td>Số, ngày thụ lý</td>
+              <td>Đọc được</td>
+              <td>File cũ</td>
+              <td>Khác nhau</td>
+            </tr>
+            {fixes.map((f, i) => (
+              <tr key={`${f.origin.file}:${f.origin.section}:${f.origin.table}:${f.origin.row}:${f.col}:${f.start}`}>
+                <td>
+                  <input
+                    type="checkbox"
+                    checked={selected[i]}
+                    aria-label={`Hồ sơ ${f.caseNo}: sửa ${f.from} thành ${f.to}`}
+                    onChange={(e) => setSelected((prev) => prev.with(i, e.target.checked))}
+                  />
+                </td>
+                <td>{f.caseNo}</td>
+                <td className="review-diff-before">{f.from}</td>
+                <td className="review-diff-after">{f.to}</td>
+                <td>{f.marksOnly ? 'Dấu' : 'Chữ cái'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="cell-dialog-actions">
+        <button type="button" className="link" onClick={onClose}>
+          Hủy
+        </button>
+        <div className="cell-dialog-btns">
+          <button type="button" disabled={!chosen.length} onClick={() => onApply(chosen)}>
+            Sửa {chosen.length} chỗ đã chọn
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function ReferenceDialog({ fixes, onApply, onClose }: { fixes: ReferenceFix[]; onApply: (selected: ReferenceFix[]) => void; onClose: () => void }) {
+  return (
+    <ReviewDialog open onClose={onClose}>
+      <ReferenceDialogBody fixes={fixes} onApply={onApply} onClose={onClose} />
     </ReviewDialog>
   )
 }
