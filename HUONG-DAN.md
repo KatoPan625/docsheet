@@ -20,7 +20,7 @@ Trên trang web, file được xử lý ngay trong trình duyệt, không tải 
 | Word (`.docx`) | Chuyển sang Excel, PDF, Markdown; chỉnh định dạng theo Nghị định 30; so sánh; tìm hồ sơ |
 | PDF, kể cả bản scan | Chuyển sang Excel, Word, Markdown; tách, gộp, xoay trang; làm cho tìm được chữ; so sánh; tìm hồ sơ |
 | Ảnh chụp (JPG, PNG, WebP, BMP) | Đọc chữ; lấy bảng ra Excel; ghép ảnh thành PDF |
-| `.doc`, `.xls` cũ | Lưu thành `.docx`, `.xlsx` rồi thả lại |
+| `.doc`, `.xls` cũ | Lưu thành `.docx`, `.xlsx` rồi thả lại. Nhiều file `.doc`: dùng `tools\Doc sang Docx.cmd` |
 
 Thả lẫn nhiều loại file cũng được: mỗi việc chỉ dùng những file nó đọc được và ghi rõ dùng mấy file. Khi thả riêng file Excel, việc **Chuyển sang Excel** có tên **Lọc, gộp, thống kê**. Bản rút gọn, gộp thành một bảng, nằm ở cuối trang chủ, mục **Hướng dẫn cách làm**.
 
@@ -56,11 +56,12 @@ Cột đầu là tên việc cần bấm sau khi thả file.
 | Đọc ảnh chụp | Lấy bảng trong ảnh | Thả ảnh các trang theo thứ tự, bấm **Lấy bảng ra Excel** | Báo cáo như việc Chuyển sang Excel; bảng tràn trang được nối lại |
 | Đọc ảnh chụp | Nắn thẳng ảnh chụp giấy tờ | Tự chạy khi thêm ảnh; bấm **Chỉnh góc** nếu máy cắt sai | Giấy được cắt khỏi nền, nắn thẳng, khử bóng trước khi đọc |
 | Tách, gộp, xoay trang | Tách, gộp, xoay, xóa trang | Thả một hay nhiều PDF, sắp xếp trang, bấm **Tải PDF** hoặc **Tách trang đã chọn** | PDF mới, file gốc không đổi |
-| Chỉnh định dạng Word | Chỉnh file Word theo Nghị định 30/2020/NĐ-CP | Thả một file `.docx`, xem lại bản đã chỉnh, bấm **Tải Word** | File mới có đuôi tên `(đã chỉnh)`; câu chữ và số liệu giữ nguyên |
+| Chỉnh định dạng Word | Chỉnh file Word theo Nghị định 30/2020/NĐ-CP | Thả một hoặc nhiều file `.docx`, xem lại bản đã chỉnh, bấm **Tải Word** hoặc **Tải tất cả (.zip)** | File mới có đuôi tên `(đã chỉnh)`; câu chữ và số liệu giữ nguyên |
 | Chuyển sang PDF | Chuyển Word, Excel sang PDF trên web | Thả một file `.docx` hoặc `.xlsx`, bấm **Lưu thành PDF** | Lưu PDF trong hộp thoại in. Với Excel, có thể chọn **Tải Word** |
 | Tìm được chữ trong PDF scan | Làm PDF scan tìm được chữ | Thả file, bấm **Tạo PDF tìm được chữ** rồi **Tải PDF** | PDF nhìn y như cũ, bấm Ctrl+F và chép chữ được |
 | Tìm hồ sơ | Tìm hồ sơ trong nhiều file | Thả file hoặc bấm **Chọn thư mục**, gõ số thụ lý hoặc tên | Hồ sơ nằm ở file nào, mục nào, dòng nào; tải được Excel |
 | Công cụ trên máy | Chuyển Word sang PDF hàng loạt | Bấm đúp `tools\Word sang PDF.cmd`, chọn thư mục | PDF cùng tên, nằm cạnh file Word |
+| Công cụ trên máy | Chuyển `.doc`, `.rtf` cũ sang `.docx` hàng loạt | Bấm đúp `tools\Doc sang Docx.cmd`, chọn thư mục | File `.docx` cùng tên, nằm cạnh file cũ |
 
 ## Vài thao tác thường dùng
 
@@ -116,7 +117,7 @@ Hạn được cộng thẳng từ ngày ghi trong ô số thụ lý, không tr�
 
 ### Chỉnh định dạng Word
 
-Thả một file `.docx`, bấm **Chỉnh định dạng Word**, xem lại rồi bấm **Tải Word**. Trang chỉnh theo Phụ lục I Nghị định 30/2020/NĐ-CP:
+Thả một file `.docx`, bấm **Chỉnh định dạng Word**, xem lại rồi bấm **Tải Word**. Khi thả nhiều file, trang chỉnh lần lượt từng file: bấm **Xem** để xem lại, **Tải** để lấy một file, **Tải tất cả (.zip)** để lấy hết; file nào không chỉnh được thì có ghi lý do. Trang chỉnh theo Phụ lục I Nghị định 30/2020/NĐ-CP:
 
 | Phần | Được chỉnh thành |
 |---|---|
@@ -129,7 +130,11 @@ Thả một file `.docx`, bấm **Chỉnh định dạng Word**, xem lại rồi
 | Số trang | Giữa lề trên, từ trang 2 |
 | Bảng số liệu | Giữ cỡ chữ; thu lại nếu rộng hơn trang |
 
-Trang không sửa câu chữ, không thêm số 0 vào ngày tháng, không vẽ đường kẻ. Đầu trang, chân trang có chữ riêng được giữ nguyên. Biểu mẫu tố tụng và văn bản của Đảng có quy định riêng: hãy đối chiếu với mẫu. File đã ký số hoặc dùng font cũ (.VnTime, VNI) thì trang báo và không chỉnh. File `.doc` cũ cần lưu thành `.docx` trước.
+Trang không sửa câu chữ, không thêm số 0 vào ngày tháng, không vẽ đường kẻ. Đầu trang, chân trang có chữ riêng được giữ nguyên. Biểu mẫu tố tụng và văn bản của Đảng có quy định riêng: hãy đối chiếu với mẫu. File đã ký số hoặc dùng font cũ (.VnTime, VNI) thì trang báo và không chỉnh. File `.doc` cũ cần chuyển thành `.docx` trước, xem mục dưới.
+
+### Chuyển nhiều file `.doc` cũ sang `.docx`
+
+Trang web không đọc được `.doc`. Trên máy Windows có cài Word, bấm đúp `tools\Doc sang Docx.cmd` rồi chọn thư mục, hoặc kéo file, thư mục thả lên nó, đợi đến dòng **Tóm tắt**. File `.doc` gốc không đổi. File `.docx` cùng tên đã có sẵn thì được bỏ qua. Thư mục con không được quét. Muốn chép sang máy khác, chép kèm `word-sang-pdf.ps1`.
 
 ### Chuyển Word, Excel sang PDF
 
@@ -166,7 +171,7 @@ Khi có bản mới, hãy đóng hết các tab DocSheet rồi mở lại.
 
 ## Giới hạn
 
-- Không đọc được `.doc` cũ (mở bằng Word rồi lưu thành `.docx`), `.heic` (đổi sang JPG) và PDF có mật khẩu.
+- Không đọc được `.doc` cũ (chuyển sang `.docx` trước), `.heic` (đổi sang JPG) và PDF có mật khẩu.
 - Bảng trong ảnh và bản scan phải có đường kẻ khung mới chuyển sang Excel được.
 - File Word chuyển từ PDF giữ chữ, bảng và bố cục chính; hình ảnh, con dấu, chữ ký, màu và phông gốc không được giữ. Bản scan phải soát lại chữ.
 - Chữ viết tay, ảnh mờ, bản scan nhiều đốm đọc kém.

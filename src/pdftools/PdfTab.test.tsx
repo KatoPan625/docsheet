@@ -253,6 +253,26 @@ describe('PdfTab', () => {
     expect(mocks.download.mock.calls[0]).toEqual([blob, 'To trinh (đã chỉnh).docx'])
   })
 
+  it('formats several Word files, names the ones it cannot, and saves the rest as one zip', async () => {
+    mocks.formatDocx
+      .mockResolvedValueOnce({ blob: new Blob(['một']), notes: ['Đã thu 1 bảng'] })
+      .mockRejectedValueOnce(new Error('File đã ký số.'))
+      .mockResolvedValueOnce({ blob: new Blob(['ba']), notes: [] })
+    act(() => root.render(<WordTab format />))
+    await selectFiles(container, [new File(['a'], 'a.docx'), new File(['b'], 'b.docx'), new File(['c'], 'A.docx')])
+    await vi.waitFor(() => expect(container.textContent).toContain('Đã chỉnh 2/3 file.'))
+    expect(container.textContent).toContain('Đã thu 1 bảng')
+    expect(container.textContent).toContain('File đã ký số.')
+    act(() => getButton(container, 'Tải tất cả (.zip)').click())
+    await vi.waitFor(() => expect(mocks.download).toHaveBeenCalled())
+    const [zip, name] = mocks.download.mock.calls[0]
+    expect(name).toBe('Word đã chỉnh (2 file).zip')
+    const { default: JSZip } = await import('jszip')
+    const files = (await JSZip.loadAsync(await zip.arrayBuffer())).files
+    expect(Object.keys(files)).toEqual(['a (đã chỉnh).docx', 'A (đã chỉnh 2).docx'])
+    expect(await files['A (đã chỉnh 2).docx'].async('string')).toBe('ba')
+  })
+
   it('ignores conversion after switching files and explains legacy xls', async () => {
     const first = deferred<{ blob: Blob, notes: string[] }>()
     mocks.xlsxToDocx.mockReturnValueOnce(first.promise)

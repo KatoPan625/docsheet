@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs'
 import { cellText } from './cellText'
+import { loadWorkbook } from './loadWorkbook'
 import { lineCount, textWidth, wordWidth } from './textWidth'
 import type { Row } from '../merge/merge'
 import { type CellOcr, sheetNames, type Section, type Table } from '../docx/parseDocx'
@@ -238,16 +239,23 @@ export async function sheetsToXlsx(sheets: Sheet[]): Promise<Blob> {
   return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
 }
 
+const MAX_GAP = 1000 // blank rows kept between two filled ones
+
 /** .xlsx → sections (one per worksheet, one table each) so it can be compared like a docx. */
 export async function readXlsx(data: ArrayBuffer): Promise<Section[]> {
-  const wb = new ExcelJS.Workbook()
-  await wb.xlsx.load(data)
+  const wb = await loadWorkbook(data)
   return wb.worksheets.map((ws) => {
     const rows: Table = []
-    ws.eachRow({ includeEmpty: true }, (row) => {
+    const columns = ws.columnCount // counted over all rows on every call
+    let next = 1
+    // rows without values are skipped here: formatted blank rows can reach row 1 048 576
+    ws.eachRow((row, number) => {
+      const gap = Math.min(number - next, MAX_GAP)
+      for (let i = 0; i < gap; i++) rows.push(Array<string>(columns).fill(''))
       const cells: string[] = []
-      for (let c = 1; c <= ws.columnCount; c++) cells.push(cellText(row.getCell(c), true).trim())
+      for (let c = 1; c <= columns; c++) cells.push(cellText(row.getCell(c), true).trim())
       rows.push(cells)
+      next = number + 1
     })
     return { title: ws.name, tables: rows.length ? [rows] : [] }
   })

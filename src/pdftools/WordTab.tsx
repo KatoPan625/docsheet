@@ -14,26 +14,28 @@ export function WordTab({
   onReplace?: () => void
 }) {
   const kinds = format ? 'Word' : 'Word hoặc Excel'
-  const exts = format ? '.docx' : '.docx hoặc .xlsx'
   const [{ files, version }, setSelection] = useState({ files: initialFiles, version: 0 })
+  const loaded = files.length === 1 || (format && files.length > 1)
 
   return (
     <div className="content-narrow">
       <h2 className={files.length ? 'sr-only' : 'tab-title'}>{format ? 'Chỉnh định dạng Word' : 'Chuyển Word, Excel sang PDF'}</h2>
       <DropZone
         accept={format ? '.docx' : '.docx,.xlsx'}
-        compact={files.length === 1}
-        primary={files.length !== 1}
-        label={files.length === 1 ? files[0].name : `Kéo file ${kinds} vào đây`}
-        hint={`Một file ${exts}`}
-        cta={files.length === 1 ? 'Đổi file' : 'Chọn file'}
+        multiple={format}
+        compact={loaded}
+        primary={!loaded}
+        label={loaded ? (files.length === 1 ? files[0].name : `${files.length} file Word`) : `Kéo file ${kinds} vào đây`}
+        hint={format ? 'Một hoặc nhiều file .docx' : 'Một file .docx hoặc .xlsx'}
+        cta={loaded ? 'Đổi file' : 'Chọn file'}
         onFiles={(next) => {
           if (!next.length) return
           onReplace?.()
           setSelection({ files: next, version: version + 1 })
         }}
       />
-      {files.length > 1 && <p className="error" role="alert">Chỉ chọn một file {exts} mỗi lần.</p>}
+      {files.length > 1 && !format && <p className="error" role="alert">Chỉ chọn một file .docx hoặc .xlsx mỗi lần.</p>}
+      {files.length > 1 && format && <FormatMany key={version} files={files} />}
       {files.length === 1 && <WordPreview key={version} file={files[0]} format={format} />}
       {format && (
         <p className="foot-note">
@@ -47,12 +49,108 @@ export function WordTab({
   )
 }
 
+interface Formatted {
+  file: File
+  name: string
+  blob?: Blob
+  note: string // what to look at, or why the file was left alone
+}
+
+/** Set several Word files to the standard layout, then save them as one .zip. */
+function FormatMany({ files }: { files: File[] }) {
+  const [done, setDone] = useState<Formatted[]>([])
+  const [viewed, setViewed] = useState<File>()
+  const [zipping, setZipping] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let stopped = false
+    async function run() {
+      const { formatDocx } = await import('../docx/formatDocx')
+      const used = new Set<string>()
+      for (const file of files) {
+        let name = formattedName(file)
+        for (let n = 2; used.has(name.toLowerCase()); n++) name = `${baseName(file.name)} (đã chỉnh ${n}).docx`
+        used.add(name.toLowerCase())
+        let result: Formatted
+        try {
+          if (!/\.docx$/i.test(file.name)) throw new Error('Không phải file .docx.')
+          const { blob, notes } = await formatDocx(await file.arrayBuffer())
+          result = { file, name, blob, note: notes.join(' ') }
+        } catch (err) {
+          result = { file, name, note: (err as Error).message }
+        }
+        await new Promise((resolve) => setTimeout(resolve)) // let the page show the progress
+        if (stopped) return
+        setDone((list) => [...list, result])
+      }
+    }
+    run().catch((err: Error) => {
+      if (!stopped) setError(err.message)
+    })
+    return () => {
+      stopped = true
+    }
+  }, [files])
+
+  const good = done.filter((d) => d.blob)
+  const busy = done.length < files.length && !error
+
+  async function saveAll() {
+    setZipping(true)
+    setError('')
+    try {
+      const { default: JSZip } = await import('jszip')
+      const zip = new JSZip()
+      for (const d of good) zip.file(d.name, await d.blob!.arrayBuffer())
+      download(await zip.generateAsync({ type: 'blob' }), `Word đã chỉnh (${good.length} file).zip`)
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setZipping(false)
+    }
+  }
+
+  return (
+    <>
+      <p className="progress-row" role="status">
+        {busy ? <><Spinner /> Đang chỉnh {done.length + 1}/{files.length}…</> : `Đã chỉnh ${good.length}/${files.length} file.`}
+      </p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <ul className="format-list">
+        {done.map((d, i) => (
+          <li key={i}>
+            <div>
+              <span>{d.file.name}</span>
+              {d.note && <span className={d.blob ? 'muted' : 'error'}>{d.note}</span>}
+            </div>
+            {d.blob && (
+              <>
+                <button type="button" aria-pressed={viewed === d.file} aria-label={`Xem ${d.file.name}`} onClick={() => setViewed(d.file)}>Xem</button>
+                <button type="button" aria-label={`Tải ${d.file.name}`} onClick={() => download(d.blob!, d.name)}>Tải</button>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!busy && good.length > 0 && (
+        <div className="actions">
+          <button type="button" className="primary" disabled={zipping} onClick={saveAll}>Tải tất cả (.zip)</button>
+        </div>
+      )}
+      {viewed && <WordPreview key={files.indexOf(viewed)} file={viewed} format />}
+    </>
+  )
+}
+
+const formattedName = (file: File) => baseName(file.name) + ' (đã chỉnh).docx'
+
 function WordPreview({ file, format }: { file: File; format: boolean }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [ready, setReady] = useState(false)
   const [note, setNote] = useState('')
   const [word, setWord] = useState<Blob>()
-  const name = baseName(file.name) + (format ? ' (đã chỉnh)' : '') + '.docx'
+  const name = format ? formattedName(file) : baseName(file.name) + '.docx'
   const [error, setError] = useState('')
 
   useEffect(() => {

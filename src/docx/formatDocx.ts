@@ -79,7 +79,8 @@ const isName = (s: string) => /^\s*\p{Lu}\p{Ll}*(\s+\p{Lu}\p{Ll}*){1,5}\s*$/u.te
 /** Lower case, no diacritics, single spaces. */
 const plain = (s: string) => fold(s.normalize('NFC')).replace(/\s+/g, ' ').trim()
 
-const isNation = (t: string) => t === 'cong hoa xa hoi chu nghia viet nam'
+const NATION_TEXT = 'cong hoa xa hoi chu nghia viet nam'
+const isNation = (t: string) => t === NATION_TEXT
 const isMotto = (t: string) => /^doc lap ?[-–—] ?tu do ?[-–—] ?hanh phuc$/.test(t)
 const isDate = (t: string) => /^(?!hom nay|vao |tu |den )[^,]{2,45}, ?ngay [\d\s.…_/]*thang [\d\s.…_/]*nam [\d\s.…_/]*$/.test(t)
 const isChapter = (t: string) => /^((phan|chuong) (thu )?[ivxlc\d]+|(tieu )?muc \d+)[.:]?$/.test(t)
@@ -240,7 +241,9 @@ export async function formatDocx(data: ArrayBuffer | Uint8Array): Promise<{ blob
   /** True when the table holds the recipients and the signature. */
   const formatTable = (table: Element, available: number): boolean => {
     const cells = Array.from(table.getElementsByTagName('w:p')).map((p) => ({ p, t: plain(textOf(p)), cell: nearest(p, 'w:tc') }))
-    const letterhead = cells.some(({ t }) => isNation(t))
+    // the whole block can be one paragraph with line breaks
+    const home = cells.find(({ t }) => t.startsWith(NATION_TEXT))?.cell
+    const letterhead = Boolean(home)
     const recipients = cells.find(({ t }) => isRecipients(t))?.cell
     const grid = children(child(table, 'tblGrid') ?? table, 'gridCol')
     const total = grid.reduce((sum, c) => sum + num(c, 'w'), 0)
@@ -257,7 +260,6 @@ export async function formatDocx(data: ArrayBuffer | Uint8Array): Promise<{ blob
     }
     if (recipients) for (const row of children(table, 'tr')) keepRow(row) // the signature stays on one page
     if (!letterhead && !recipients) return false // a table of data keeps its sizes: they were chosen to fit the columns
-    const home = cells.find(({ t }) => isNation(t))?.cell
     const homeCell = child(child(home ?? undefined, 'tcPr'), 'tcW')
     // cell widths can also be a share of the page: the grid then has the real ones
     let homeWidth = (attr(homeCell, 'type') === 'dxa' && num(homeCell, 'w')) || (grid.length === 2 && num(grid[1], 'w')) || available / 2

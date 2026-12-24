@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs'
 import { sectionsToDocx, type CellStyle, type WordSection, type WordTable } from '../docx/writeDocx'
 import { cellText, displayValue } from './cellText'
+import { loadWorkbook } from './loadWorkbook'
 import { fitTable, FONT_SIZES } from './textWidth'
 import { headerCount, type Merge } from './xlsx'
 
@@ -226,12 +227,7 @@ function sheetSection(ws: ExcelJS.Worksheet, counts: Counts): WordSection | unde
 }
 
 export async function xlsxToDocx(data: ArrayBuffer): Promise<{ blob: Blob, notes: string[] }> {
-  const wb = new ExcelJS.Workbook()
-  try {
-    await wb.xlsx.load(data)
-  } catch (cause) {
-    throw new Error('Không đọc được file .xlsx. File có thể bị hỏng hoặc được bảo vệ bằng mật khẩu.', { cause })
-  }
+  const wb = await loadWorkbook(data)
   const counts: Counts = { hidden: 0, empty: 0, rows: 0, cols: 0, missing: 0, small: [] }
   const sections: WordSection[] = []
   for (const ws of wb.worksheets) {

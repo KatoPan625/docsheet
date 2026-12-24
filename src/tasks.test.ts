@@ -34,6 +34,10 @@ describe('tasksFor', () => {
     })
   })
 
+  it('formats several Word files at once', () => {
+    expect(tasksFor(pick('a.docx', 'b.docx')).find((t) => t.id === 'format')).toMatchObject({ files: [{}, {}], tooMany: undefined })
+  })
+
   it('marks the jobs that got more files than they take', () => {
     const limits = (...names: string[]) =>
       Object.fromEntries(tasksFor(pick(...names)).filter((t) => t.tooMany).map((t) => [t.id, t.tooMany]))

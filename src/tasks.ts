@@ -32,7 +32,7 @@ const TASKS: Task[] = [
     icon: 'M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14',
   },
   {
-    id: 'format', accept: ['word'], max: 1,
+    id: 'format', accept: ['word'],
     label: () => 'Chỉnh định dạng Word',
     detail: () => 'Font, cỡ chữ, lề, giãn dòng theo Nghị định 30',
     icon: 'M4 5h16M4 9.5h10M4 14h16M4 18.5h10',

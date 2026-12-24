@@ -19,8 +19,8 @@ const JOBS: Row[] = [
   },
   {
     want: 'Chỉnh định dạng Word theo Nghị định 30',
-    files: 'Một file Word',
-    steps: [<>Bấm <b>Chỉnh định dạng Word</b></>, 'Xem lại bản đã chỉnh', <>Bấm <b>Tải Word</b></>],
+    files: 'Một hoặc nhiều file Word',
+    steps: [<>Bấm <b>Chỉnh định dạng Word</b></>, 'Xem lại bản đã chỉnh', <>Bấm <b>Tải Word</b>, hoặc <b>Tải tất cả (.zip)</b> khi thả nhiều file</>],
   },
   {
     want: 'Chuyển sang PDF',

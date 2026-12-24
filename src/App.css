@@ -1318,6 +1318,33 @@ tr.mark-warn td {
 }
 
 /* PDF tab */
+.format-list {
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.format-list li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.format-list div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.format-list div .muted,
+.format-list div .error {
+  display: block;
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+
 .word-preview {
   height: min(60vh, 680px);
   margin-top: 16px;

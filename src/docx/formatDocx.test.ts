@@ -84,6 +84,11 @@ describe('formatDocx', () => {
     const share = (w: number, body: string) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="pct"/></w:tcPr>${body}</w:tc>`
     const wide = await format(`<w:tbl><w:tblGrid><w:gridCol w:w="3700"/><w:gridCol w:w="5600"/></w:tblGrid><w:tr>${share(2000, p('TÒA ÁN MẪU'))}${share(3000, p('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM'))}</w:tr></w:tbl>`)
     expect(Array.from(wide.doc.getElementsByTagName('w:tcW'), (el) => el.getAttribute('w:w'))).toEqual(['2000', '3000'])
+
+    // the title block typed as one paragraph with line breaks, in two equal halves
+    const half = (body: string) => `<w:tc><w:tcPr><w:tcW w:w="4536" w:type="dxa"/></w:tcPr>${body}</w:tc>`
+    const broken = await format(`<w:tbl><w:tblGrid><w:gridCol w:w="4032"/><w:gridCol w:w="5040"/></w:tblGrid><w:tr>${half(p('TÒA ÁN MẪU'))}${half(p('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</w:t><w:br/><w:t>Độc lập - Tự do - Hạnh phúc'))}</w:tr></w:tbl>`)
+    expect(Array.from(broken.doc.getElementsByTagName('w:tcW'), (el) => el.getAttribute('w:w'))).toEqual(['3629', '5443'])
   })
 
   it('fits a table that is wider than the page', async () => {

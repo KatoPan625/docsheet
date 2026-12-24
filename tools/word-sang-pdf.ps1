@@ -5,7 +5,10 @@ param(
 
     [switch]$Recurse,
 
-    [switch]$Overwrite
+    [switch]$Overwrite,
+
+    # .doc and .rtf to .docx instead of to PDF
+    [switch]$Docx
 )
 
 try {
@@ -36,6 +39,8 @@ if (-not [string]::IsNullOrWhiteSpace($env:WSP_ARGC)) {
                 $Recurse = $true
             } elseif ($v -ieq '-Overwrite') {
                 $Overwrite = $true
+            } elseif ($v -ieq '-Docx') {
+                $Docx = $true
             } elseif ($v -ieq '-Path') {
                 continue
             } else {
@@ -45,12 +50,16 @@ if (-not [string]::IsNullOrWhiteSpace($env:WSP_ARGC)) {
     }
 }
 
+$outExt = if ($Docx) { '.docx' } else { '.pdf' }
+$outName = if ($Docx) { 'DOCX' } else { 'PDF' }
+$inputList = if ($Docx) { '.doc, .rtf' } else { '.docx, .doc, .rtf' }
+
 if ($rawInputs.Count -eq 0) {
     Add-Type -AssemblyName System.Windows.Forms
     $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
     $owner = New-Object System.Windows.Forms.Form
     try {
-        $dialog.Description = 'Chọn thư mục chứa file Word (.docx, .doc, .rtf) cần chuyển sang PDF'
+        $dialog.Description = "Chọn thư mục chứa file Word ($inputList) cần chuyển sang $outName"
         $dialog.ShowNewFolderButton = $false
         $owner.TopMost = $true
         $owner.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
@@ -67,7 +76,7 @@ if ($rawInputs.Count -eq 0) {
 }
 
 $allowedExts = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-[void]$allowedExts.Add('.docx')
+if (-not $Docx) { [void]$allowedExts.Add('.docx') }
 [void]$allowedExts.Add('.doc')
 [void]$allowedExts.Add('.rtf')
 
@@ -138,7 +147,7 @@ foreach ($inputPath in $rawInputs) {
             continue
         }
         if (-not $allowedExts.Contains($item.Extension)) {
-            Write-Host ("Bỏ qua (không phải file Word): " + $item.Name)
+            Write-Host ("Bỏ qua (không phải file " + $inputList + "): " + $item.Name)
             $skippedCount++
             continue
         }
@@ -149,7 +158,7 @@ foreach ($inputPath in $rawInputs) {
 }
 
 if ($candidateFiles.Count -eq 0) {
-    Write-Host 'Không tìm thấy file Word (.docx, .doc, .rtf) nào để chuyển.'
+    Write-Host "Không tìm thấy file Word ($inputList) nào để chuyển."
     if ($errorItems.Count -gt 0) {
         Write-Host ''
         Write-Host '=== Tóm tắt ==='
@@ -184,9 +193,9 @@ foreach ($f in $sortedFiles) {
     $key = $f.DirectoryName + '|' + $f.BaseName
     if ($nameCounts[$key] -gt 1) {
         $extLower = $f.Extension.TrimStart('.').ToLowerInvariant()
-        $candidateName = $f.BaseName + ' (' + $extLower + ').pdf'
+        $candidateName = $f.BaseName + ' (' + $extLower + ')' + $outExt
     } else {
-        $candidateName = $f.BaseName + '.pdf'
+        $candidateName = $f.BaseName + $outExt
     }
 
     $targetPdf = Join-Path -Path $f.DirectoryName -ChildPath $candidateName
@@ -194,7 +203,7 @@ foreach ($f in $sortedFiles) {
         $stem = [System.IO.Path]::GetFileNameWithoutExtension($candidateName)
         $n = 2
         while ($true) {
-            $altName = $stem + ' (' + $n + ').pdf'
+            $altName = $stem + ' (' + $n + ')' + $outExt
             $altPath = Join-Path -Path $f.DirectoryName -ChildPath $altName
             if ($reservedTargets.Add($altPath)) {
                 $targetPdf = $altPath
@@ -274,7 +283,7 @@ $word = $null
 $documents = $null
 $missing = [System.Reflection.Missing]::Value
 $dummyPwd = '___DocSheet_Invalid_Password_Check___'
-$wdFormatPDF = 17
+$wdFormat = if ($Docx) { 16 } else { 17 }
 $wdDoNotSaveChanges = 0
 $convertedCount = 0
 $total = $jobs.Count
@@ -299,18 +308,18 @@ try {
         $displayName = $file.Name
 
         if (-not $Overwrite -and (Test-Path -LiteralPath $targetPdf)) {
-            Write-Host ("[$idx/$total] Bỏ qua (PDF đã tồn tại): " + $displayName + " -> " + $targetLeaf) -ForegroundColor Yellow
+            Write-Host ("[$idx/$total] Bỏ qua ($outName đã tồn tại): " + $displayName + " -> " + $targetLeaf) -ForegroundColor Yellow
             $skippedCount++
             continue
         }
 
-        if ($targetLeaf -ieq ($file.BaseName + '.pdf')) {
+        if ($targetLeaf -ieq ($file.BaseName + $outExt)) {
             Write-Host ("[$idx/$total] Đang chuyển: " + $displayName)
         } else {
             Write-Host ("[$idx/$total] Đang chuyển: " + $displayName + " -> " + $targetLeaf)
         }
 
-        $tempName = '.__wsp_' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.pdf'
+        $tempName = '.__wsp_' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + $outExt
         $tempPdf = Join-Path -Path $file.DirectoryName -ChildPath $tempName
         $doc = $null
 
@@ -345,25 +354,25 @@ try {
                 $openArgs
             )
 
-            $doc.SaveAs2([string]$tempPdf, $wdFormatPDF, $missing, $missing, $false)
+            $doc.SaveAs2([string]$tempPdf, $wdFormat, $missing, $missing, $false)
 
             $doc.Close($wdDoNotSaveChanges)
             [void][System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($doc)
             $doc = $null
 
             if (-not (Test-Path -LiteralPath $tempPdf)) {
-                throw 'Word không tạo được file PDF.'
+                throw "Word không tạo được file $outName."
             }
             $tempInfo = Get-Item -LiteralPath $tempPdf -ErrorAction Stop
             if ($tempInfo.Length -le 0) {
-                throw 'File PDF xuất ra bị rỗng.'
+                throw "File $outName xuất ra bị rỗng."
             }
 
             if ($Overwrite) {
                 Move-Item -LiteralPath $tempPdf -Destination $targetPdf -Force -ErrorAction Stop
             } else {
                 if (Test-Path -LiteralPath $targetPdf) {
-                    Write-Host ("  -> Bỏ qua (PDF đã tồn tại): " + $targetLeaf) -ForegroundColor Yellow
+                    Write-Host ("  -> Bỏ qua ($outName đã tồn tại): " + $targetLeaf) -ForegroundColor Yellow
                     $skippedCount++
                     continue
                 }
