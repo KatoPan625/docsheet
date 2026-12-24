@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { baseName, download } from '../download'
 import { sectionsToSheets } from '../excel/xlsx'
 import { acceptOf, type ReadProgress } from '../extract'
 import { ReportPanel, type Converted } from '../report/ReportPanel'
 import { DropZone, Spinner } from '../ui'
+import { useInitialFiles } from '../useInitialFiles'
 import { CornerEditor } from './CornerEditor'
 import { decodePage, detectCorners } from './decodePage'
 import type { Quad } from './photo'
@@ -84,7 +85,15 @@ function ArrowDownIcon() {
   )
 }
 
-export function ImageTab() {
+export function ImageTab({
+  initialFiles,
+  onClear,
+  onUnsaved,
+}: {
+  initialFiles?: File[]
+  onClear?: () => void
+  onUnsaved?: (unsaved: boolean) => void
+}) {
   const [items, setItems] = useState<ImageEntry[]>([])
   const [busy, setBusy] = useState<null | 'pdf' | 'md' | 'xlsx'>(null)
   const [progress, setProgress] = useState('')
@@ -92,6 +101,7 @@ export function ImageTab() {
   const [mdResult, setMdResult] = useState<MarkdownResult | null>(null)
   const [tableFile, setTableFile] = useState<Converted | null>(null)
   const [tableDirty, setTableDirty] = useState(false)
+  const [arranged, setArranged] = useState(false) // order or corners changed by hand and not used yet
   const [copied, setCopied] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [editorSeq, setEditorSeq] = useState(0)
@@ -106,6 +116,9 @@ export function ImageTab() {
   const editorReturnFocusRef = useRef<HTMLElement | null>(null)
 
   const isBusy = busy !== null
+  const unsaved = arranged || (Boolean(tableFile) && tableDirty)
+  const reportUnsaved = useEffectEvent((yes: boolean) => onUnsaved?.(yes))
+  useEffect(() => reportUnsaved(unsaved), [unsaved])
   const hasItems = items.length > 0
   const hasPrimaryElsewhere = Boolean(tableFile || mdResult)
   const editingItem = editingId !== null ? items.find((x) => x.id === editingId) ?? null : null
@@ -214,10 +227,13 @@ export function ImageTab() {
     void drainDetectQueue()
   }
 
+  useInitialFiles(initialFiles, addFiles)
+
   const move = (index: number, delta: -1 | 1) => {
     const next = moveItem(items, index, delta)
     if (next === items) return
     if (!confirmDiscardReport()) return
+    setArranged(true)
     updateItems(next)
     clearResult()
   }
@@ -243,7 +259,9 @@ export function ImageTab() {
     updateItems([])
     setEditingId(null)
     setError('')
+    setArranged(false)
     clearResult()
+    onClear?.()
   }
 
   const openCornerEditor = (id: number, trigger: HTMLElement) => {
@@ -264,6 +282,7 @@ export function ImageTab() {
       return true
     }
     if (!confirmDiscardReport()) return false
+    setArranged(true)
     clearResult()
     if (nextCorners === null) {
       invalidateThumb(target.id)
@@ -295,6 +314,7 @@ export function ImageTab() {
         corners,
       )
       download(blob, outputFileName(files.map((f) => f.name), '.pdf'))
+      setArranged(false)
     } catch (e) {
       setError((e as Error).message)
     } finally {

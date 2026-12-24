@@ -106,7 +106,7 @@ function realDate(text: string): Date | undefined {
 const PAGE_UNITS = 200
 
 /** Column widths in Excel units: the longest word first, then whatever makes the rows shortest. */
-function columnWidths(s: Sheet, count: number): number[] {
+export function columnWidths(s: Sheet, count: number): number[] {
   const heads = new Set(s.headerRows)
   const rows = s.rows.map((r, i) => ({ r, bold: heads.has(i) ? 1.1 : 1 })).filter(({ r }, i) => r.length && !(s.hasTitle && i === 0))
   // width of every line of every cell, in points

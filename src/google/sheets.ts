@@ -1,4 +1,4 @@
-import { cellValue, FONT, headerMerges, MARK_ARGB, type Mark, onlyTable, type Sheet } from '../excel/xlsx'
+import { cellValue, columnWidths, FONT, headerMerges, MARK_ARGB, type Mark, onlyTable, type Sheet } from '../excel/xlsx'
 
 const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined
 // drive.file: app can only see files it created itself (non-sensitive scope)
@@ -115,6 +115,14 @@ export async function pushToGoogleSheet(title: string, sheets: Sheet[]): Promise
     const notes = new Map<string, Mark[]>()
     for (const m of s.marks ?? []) notes.set(`${m.row},${m.col}`, [...(notes.get(`${m.row},${m.col}`) ?? []), m])
     return [
+      // same widths as the Excel file (7 px per unit), plus room for the filter button over a heading
+      ...columnWidths(s, width).map((w, c) => ({
+        updateDimensionProperties: {
+          range: { sheetId, dimension: 'COLUMNS', startIndex: c, endIndex: c + 1 },
+          properties: { pixelSize: w * 7 + (filtered ? 24 : 5) },
+          fields: 'pixelSize',
+        },
+      })),
       // whole sheet: Times New Roman 13, wrap, top
       {
         repeatCell: {

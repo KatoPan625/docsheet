@@ -3,8 +3,9 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
-import type { DocResult } from '../extract'
+import { acceptOf, type DocResult } from '../extract'
 import { ImageTab } from '../image/ImageTab'
+import { HOME_EXTS } from '../tasks'
 import { CORRECTIONS_STORAGE_KEY } from './corrections'
 import { createFakeIdb, type FakeIdbController } from './fakeIdb'
 import {
@@ -117,6 +118,20 @@ async function selectFiles(input: HTMLInputElement, files: File[]) {
   })
 }
 
+/** Give files to the home screen, then open the Excel job with them. */
+async function openConvert(container: HTMLElement, files: File[]) {
+  await selectFiles(container.querySelector(`input[accept="${acceptOf(HOME_EXTS)}"]`) as HTMLInputElement, files)
+  const job = Array.from(container.querySelectorAll<HTMLButtonElement>('.task-list button')).find(
+    (b) => b.querySelector('.task-label')?.textContent === 'Chuyển sang Excel',
+  )
+  await act(async () => job!.click())
+  await act(async () => {
+    if (vi.isFakeTimers()) vi.advanceTimersByTime(0)
+    else await new Promise((r) => setTimeout(r, 0))
+    await flushAsync()
+  })
+}
+
 function fireBeforeUnload(): boolean {
   const ev = new Event('beforeunload', { cancelable: true })
   window.dispatchEvent(ev)
@@ -182,9 +197,8 @@ describe('X1 session persistence and X2 corrections UI', () => {
       await flushAsync()
     })
 
-    const convertInput = container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
     mocks.readDocument.mockResolvedValueOnce(makeOcrDoc())
-    await selectFiles(convertInput, [new File(['pdf'], 'secret-case.pdf', { type: 'application/pdf' })])
+    await openConvert(container, [new File(['pdf'], 'secret-case.pdf', { type: 'application/pdf' })])
 
     // Default off with warning copy
     const toggle = Array.from(container.querySelectorAll('.session-bar input[type="checkbox"]'))[0] as HTMLInputElement
@@ -304,9 +318,8 @@ describe('X1 session persistence and X2 corrections UI', () => {
     // Dropping a new file while pending asks keep vs replace and does NOT overwrite IDB
     vi.useFakeTimers()
     localStorage.setItem(SESSION_PREF_KEY, '1')
-    const convertInput = container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
     mocks.readDocument.mockResolvedValueOnce(makeOcrDoc())
-    await selectFiles(convertInput, [new File(['new'], 'moi.pdf', { type: 'application/pdf' })])
+    await openConvert(container, [new File(['new'], 'moi.pdf', { type: 'application/pdf' })])
     await act(async () => {
       vi.advanceTimersByTime(1000)
       await flushAsync()
@@ -402,9 +415,8 @@ describe('X1 session persistence and X2 corrections UI', () => {
     await act(async () => {
       await flushAsync()
     })
-    const convertInput = container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
     mocks.readDocument.mockResolvedValueOnce(makeOcrDoc())
-    await selectFiles(convertInput, [new File(['pdf'], 'ocr.pdf', { type: 'application/pdf' })])
+    await openConvert(container, [new File(['pdf'], 'ocr.pdf', { type: 'application/pdf' })])
 
     // Open row 1 col 2 ("Hinh sự"), change to "Hình sự", click "Lưu và xem ô tiếp"
     const cell = container.querySelector('td.editable[data-cell-key="1. Hình sự:3:2"]') as HTMLTableCellElement
@@ -475,7 +487,7 @@ describe('X1 session persistence and X2 corrections UI', () => {
       root.render(<App />)
     })
     mocks.readDocument.mockResolvedValueOnce(makeJudgeScan())
-    await selectFiles(container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement, [new File(['pdf'], 'scan.pdf')])
+    await openConvert(container, [new File(['pdf'], 'scan.pdf')])
     await act(flushAsync)
     expect(container.textContent).toContain('Lưu danh sách ở mục Tên thẩm phán')
 
@@ -505,7 +517,7 @@ describe('X1 session persistence and X2 corrections UI', () => {
     const scan = makeOcrDoc()
     scan.sections[0].tables[0][1][3] = 'Nguyên Văn Giả'
     mocks.readDocument.mockResolvedValueOnce(scan)
-    await selectFiles(container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement, [new File(['pdf'], 'scan.pdf')])
+    await openConvert(container, [new File(['pdf'], 'scan.pdf')])
     await act(flushAsync)
 
     const picker = container.querySelector('input[aria-label="File cũ để đối chiếu tên"]') as HTMLInputElement
@@ -531,7 +543,7 @@ describe('X1 session persistence and X2 corrections UI', () => {
       root.render(<App />)
     })
     mocks.readDocument.mockResolvedValueOnce(makeOcrDoc())
-    await selectFiles(container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement, [new File(['pdf'], 'scan.pdf')])
+    await openConvert(container, [new File(['pdf'], 'scan.pdf')])
     await act(flushAsync)
     await act(async () => getButton(container, 'Xuất cài đặt').click())
     const [blob] = mocks.download.mock.lastCall as [Blob, string]

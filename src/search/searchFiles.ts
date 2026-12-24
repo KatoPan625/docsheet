@@ -35,7 +35,7 @@ export function normalizeRelativePath(raw: string): string {
   return raw.replace(/\\/g, '/').replace(/^(\.\/|\/)+/, '')
 }
 
-export function isSupportedPath(rawPath: string): boolean {
+export function isSupportedPath(rawPath: string, exts: readonly string[] = SUPPORTED_EXTS): boolean {
   const path = normalizeRelativePath(rawPath)
   if (!path) return false
   const parts = path.split('/').filter(Boolean)
@@ -46,20 +46,20 @@ export function isSupportedPath(rawPath: string): boolean {
   const dot = base.lastIndexOf('.')
   if (dot < 0) return false
   const ext = base.slice(dot + 1).toLowerCase()
-  return (SUPPORTED_EXTS as readonly string[]).includes(ext)
+  return exts.includes(ext)
 }
 
 export function fileKey(path: string, file: Pick<File, 'size' | 'lastModified'>): string {
   return `${normalizeRelativePath(path)}\0${file.size}\0${file.lastModified}`
 }
 
-export function collectFromFileList(list: File[]): CollectResult {
+export function collectFromFileList(list: File[], exts?: readonly string[]): CollectResult {
   const files: CollectedFile[] = []
   let skippedCount = 0
   for (const file of list) {
     const withRel = file as File & { webkitRelativePath?: string }
     const path = normalizeRelativePath(withRel.webkitRelativePath || file.name)
-    if (isSupportedPath(path)) files.push({ path, file })
+    if (isSupportedPath(path, exts)) files.push({ path, file })
     else skippedCount++
   }
   return { files, skippedCount }
@@ -90,7 +90,7 @@ function readFileEntry(entry: FileSystemFileEntryLike): Promise<File> {
   return new Promise((resolve, reject) => entry.file(resolve, reject))
 }
 
-export async function collectFromEntries(entries: FileSystemEntryLike[]): Promise<CollectResult> {
+export async function collectFromEntries(entries: FileSystemEntryLike[], exts?: readonly string[]): Promise<CollectResult> {
   const files: CollectedFile[] = []
   let skippedCount = 0
 
@@ -101,7 +101,7 @@ export async function collectFromEntries(entries: FileSystemEntryLike[]): Promis
       return
     }
     if (entry.isFile) {
-      if (!isSupportedPath(relPath)) {
+      if (!isSupportedPath(relPath, exts)) {
         skippedCount++
         return
       }

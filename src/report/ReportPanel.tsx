@@ -237,6 +237,10 @@ export function ReportPanel({
 
   const { groups, warnings } = useMemo(() => groupFiles(files), [files])
   const report = useMemo(() => buildReport(groups, view, template), [groups, view, template])
+  const latestReport = useRef(report)
+  useEffect(() => {
+    latestReport.current = report
+  }, [report])
   const errors = report.issues.filter((i) => i.level === 'error').length
   const warns = report.issues.length - errors
   const filtered = view.judges.length + view.caseTypes.length + view.years.length > 0
@@ -501,7 +505,8 @@ export function ReportPanel({
       const blob = await reportToDocx(exportTitle, report.sheets)
       if (mountedRef.current) {
         download(blob, `${exportTitle}.docx`)
-        setUnsavedEdits(false)
+        // an edit made meanwhile is not in this file
+        if (latestReport.current === report) setUnsavedEdits(false)
       }
     } catch (e) {
       if (mountedRef.current) setDocxErr((e as Error).message)

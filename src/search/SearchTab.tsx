@@ -7,6 +7,7 @@ import { pagesToItems } from '../pdf/layout'
 import { normalizeOcrCellText } from '../pdf/ocrImage'
 import { readPdfPages } from '../pdf/parsePdf'
 import { useTemplate } from '../report/useTemplate'
+import { useInitialFiles } from '../useInitialFiles'
 import { ChevronIcon, DropZone, Spinner } from '../ui'
 import { hitsToSheet } from './searchExport'
 import {
@@ -69,7 +70,7 @@ function errorMessage(err: unknown): string {
   return err instanceof Error && err.message ? err.message : 'Không đọc được file'
 }
 
-export function SearchTab() {
+export function SearchTab({ initialFiles, onClear }: { initialFiles?: CollectedFile[]; onClear?: () => void }) {
   const { template } = useTemplate()
   const [entries, setEntries] = useState<SearchFileEntry[]>([])
   const [query, setQuery] = useState('')
@@ -226,6 +227,8 @@ export function SearchTab() {
     }
   }
 
+  useInitialFiles(initialFiles, (list) => void ingestCollected(list, 0))
+
   const handleFileList = (list: File[]) => {
     if (busy) return
     const { files, skippedCount } = collectFromFileList(list)
@@ -306,6 +309,7 @@ export function SearchTab() {
     setNotice('')
     setError('')
     setExpanded(new Set())
+    onClear?.()
   }
 
   const toggleExpand = (id: string) => {

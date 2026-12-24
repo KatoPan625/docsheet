@@ -3,9 +3,12 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import type { DocResult } from './extract'
+import { acceptOf, type DocResult } from './extract'
+import { createFakeIdb } from './report/fakeIdb'
+import { SESSION_DB_NAME, SESSION_RECORD_KEY, SESSION_SCHEMA_VERSION, SESSION_STORE_NAME } from './report/sessionStore'
 import { COURT_CONFIG } from './report/template'
 import { CORRUPT_NOTICE, STORAGE_KEY } from './report/templateStorage'
+import { HOME_EXTS } from './tasks'
 
 const mocks = vi.hoisted(() => ({
   documentToDocx: vi.fn<(file: File, opts?: unknown) => Promise<{ blob: Blob }>>(),
@@ -14,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   readDocument: vi.fn<(file: File, allowed?: string[], opts?: unknown) => Promise<DocResult>>(),
   readReportXlsx: vi.fn<(data: ArrayBuffer, template?: unknown) => Promise<DocResult>>(),
   documentToMarkdown: vi.fn<(file: File, opts?: unknown) => Promise<{ markdown: string }>>(),
+  pushToGoogleSheet: vi.fn<() => Promise<{ url: string }>>(),
   cropCellBoxes: vi.fn<(source: unknown, boxes: unknown[], signal?: AbortSignal) => Promise<string[]>>(),
 }))
 
@@ -44,8 +48,8 @@ vi.mock('./report/cellCrop', () => ({
 }))
 
 vi.mock('./google/sheets', () => ({
-  googleConfigured: () => false,
-  pushToGoogleSheet: vi.fn(),
+  googleConfigured: () => true,
+  pushToGoogleSheet: mocks.pushToGoogleSheet,
 }))
 
 function getButton(container: HTMLElement, text: string): HTMLButtonElement {
@@ -54,12 +58,47 @@ function getButton(container: HTMLElement, text: string): HTMLButtonElement {
   return btn
 }
 
+/** Several short waits: on a busy machine one long timer can fire before the work it waits for. */
+async function pause() {
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 4))
+}
+
+async function until(check: () => void) {
+  await vi.waitFor(async () => {
+    await act(pause)
+    check()
+  })
+}
+
 async function selectFiles(input: HTMLInputElement, files: File[]) {
   Object.defineProperty(input, 'files', { value: files, configurable: true })
   await act(async () => {
     input.dispatchEvent(new Event('change', { bubbles: true }))
-    await new Promise((r) => setTimeout(r, 15))
+    await pause()
   })
+}
+
+const homeInput = (container: HTMLElement) =>
+  container.querySelector(`input[accept="${acceptOf(HOME_EXTS)}"]`) as HTMLInputElement
+
+const jobLabels = (container: HTMLElement) =>
+  Array.from(container.querySelectorAll('.task-list .task-label')).map((el) => el.textContent)
+
+async function pickJob(container: HTMLElement, label: string) {
+  const job = Array.from(container.querySelectorAll<HTMLButtonElement>('.task-list button')).find(
+    (b) => b.querySelector('.task-label')?.textContent === label,
+  )
+  if (!job) throw new Error(`Không tìm thấy việc "${label}"`)
+  await act(async () => {
+    job.click()
+    await pause()
+  })
+}
+
+/** Give files to the home screen, then open a job with them. */
+async function openJob(container: HTMLElement, label: string, files: File[]) {
+  await selectFiles(homeInput(container), files)
+  await pickJob(container, label)
 }
 
 async function setInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
@@ -69,6 +108,13 @@ async function setInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: 
     setter?.call(el, value)
     el.dispatchEvent(new Event('input', { bubbles: true }))
   })
+}
+
+async function editCaseNo(container: HTMLElement, value: string) {
+  await act(async () => container.querySelector<HTMLElement>('td.editable[data-cell-key="1. Hình sự:3:1"]')!.click())
+  const dialog = container.querySelector('dialog.cell-dialog') as HTMLDialogElement
+  await setInputValue(dialog.querySelector('textarea')!, value)
+  await act(async () => getButton(dialog, 'Lưu').click())
 }
 
 function makeDocResult(caseNo: string, judge = 'Nguyễn Văn Giả', conf?: number, withSrc = false): DocResult {
@@ -97,6 +143,7 @@ describe('App integrations (H2–H5)', () => {
   let container: HTMLDivElement
   let root: Root
   let confirmSpy: ReturnType<typeof vi.fn<() => boolean>>
+  const convertInput = () => container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
 
   beforeEach(() => {
     ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -107,6 +154,8 @@ describe('App integrations (H2–H5)', () => {
     mocks.documentToMarkdown.mockReset()
     mocks.documentToDocx.mockReset()
     mocks.reportToDocx.mockReset()
+    mocks.pushToGoogleSheet.mockReset()
+    mocks.pushToGoogleSheet.mockResolvedValue({ url: 'https://sheet.test/1' })
     mocks.reportToDocx.mockResolvedValue(new Blob(['docx']))
     mocks.cropCellBoxes.mockReset()
     mocks.cropCellBoxes.mockResolvedValue(['data:image/png;base64,AAAA'])
@@ -128,8 +177,20 @@ describe('App integrations (H2–H5)', () => {
     container.remove()
   })
 
+  it('says when the pushed Google Sheet no longer has the data on screen', async () => {
+    const link = () => container.querySelector('a[href="https://sheet.test/1"]')?.textContent
+    mocks.readReportXlsx.mockResolvedValueOnce(makeDocResult('01/2026/TLST-HS')).mockResolvedValueOnce(makeDocResult('02/2026/TLST-HS'))
+    await openJob(container, 'Lọc, gộp, thống kê', [new File(['a'], 'a.xlsx')])
+    expect(link()).toBeUndefined()
+    await act(async () => getButton(container, 'Đẩy lên Google Sheet').click())
+    expect(link()).toBe('Mở Google Sheet')
+    await selectFiles(convertInput(), [new File(['b'], 'b.xlsx')])
+    expect(link()).toBe('Mở bản đã đẩy trước đó')
+    await act(async () => getButton(container, 'Đẩy lên Google Sheet').click())
+    expect(link()).toBe('Mở Google Sheet')
+  })
+
   it('H2: reads .xlsx via readReportXlsx and shows "Tải .md" for single file and tableless .docx', async () => {
-    const convertInput = container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
     const xlsxFile = new File(['xlsx'], 'bao-cao-cu.xlsx', {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     })
@@ -138,7 +199,7 @@ describe('App integrations (H2–H5)', () => {
     })
 
     mocks.readReportXlsx.mockResolvedValueOnce(makeDocResult('01/2026/TLST-HS'))
-    await selectFiles(convertInput, [xlsxFile])
+    await openJob(container, 'Lọc, gộp, thống kê', [xlsxFile])
     expect(mocks.readReportXlsx).toHaveBeenCalledTimes(1)
     expect(container.querySelector('section.card.merged')?.textContent).toContain('bao-cao-cu.xlsx')
 
@@ -146,14 +207,18 @@ describe('App integrations (H2–H5)', () => {
     await act(async () => {
       getButton(container, 'Xóa tất cả').click()
     })
+    // Clearing the tool goes back to the home screen, which keeps its own file list
+    expect(homeInput(container).closest('[hidden]')).toBeNull()
+    expect(container.querySelector('.home-files')?.textContent).toContain('bao-cao-cu.xlsx')
+    await act(async () => getButton(container, 'Bỏ hết file').click())
     mocks.readDocument.mockResolvedValueOnce(makeDocResult('02/2026/TLST-HS'))
     mocks.documentToMarkdown.mockResolvedValueOnce({ markdown: '# Công văn mẫu' })
-    await selectFiles(convertInput, [docxFile])
+    await openJob(container, 'Chuyển sang Excel', [docxFile])
     expect(container.textContent).not.toContain('PDF sang Word')
     const mdBtnSingle = getButton(container, 'Tải Markdown')
     await act(async () => {
       mdBtnSingle.click()
-      await new Promise((r) => setTimeout(r, 10))
+      await pause()
     })
     expect(mocks.documentToMarkdown).toHaveBeenCalledWith(docxFile, expect.any(Object))
     expect(mocks.download).toHaveBeenCalledTimes(1)
@@ -165,7 +230,7 @@ describe('App integrations (H2–H5)', () => {
     })
     mocks.readDocument.mockResolvedValueOnce({ sections: [], info: {} })
     mocks.documentToMarkdown.mockRejectedValueOnce(new Error('Lỗi đọc Markdown giả lập'))
-    await selectFiles(convertInput, [noTableDocx])
+    await selectFiles(convertInput(), [noTableDocx])
     const errorCard = Array.from(container.querySelectorAll('section.card')).find((c) =>
       c.textContent?.includes('khong-bang.docx'),
     ) as HTMLElement
@@ -173,16 +238,15 @@ describe('App integrations (H2–H5)', () => {
     const mdBtnErr = getButton(errorCard, 'Tải Markdown')
     await act(async () => {
       mdBtnErr.click()
-      await new Promise((r) => setTimeout(r, 10))
+      await pause()
     })
     expect(errorCard.textContent).toContain('Lỗi đọc Markdown giả lập')
   })
 
   it('offers Word beside Markdown for a tableless PDF and allows retry', async () => {
-    const input = container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
     const file = new File([], 'mau.PDF')
     mocks.readDocument.mockRejectedValueOnce(new Error('Không tìm thấy bảng'))
-    await selectFiles(input, [file])
+    await openJob(container, 'Chuyển sang Excel', [file])
     expect(getButton(container, 'Tải Markdown')).toBeTruthy()
     const button = getButton(container, 'PDF sang Word')
     const blob = new Blob(['test'])
@@ -190,7 +254,7 @@ describe('App integrations (H2–H5)', () => {
     mocks.documentToDocx.mockRejectedValueOnce(new Error('Lỗi tạo Word'))
       .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
     await act(async () => button.click())
-    expect(container.textContent).toContain('Lỗi tạo Word')
+    await until(() => expect(container.textContent).toContain('Lỗi tạo Word'))
     await act(async () => button.click())
     expect(getButton(container, 'Đang tạo Word…').disabled).toBe(true)
     await act(async () => finish({ blob }))
@@ -200,19 +264,12 @@ describe('App integrations (H2–H5)', () => {
   })
 
   it('H3: compares two report periods with multiple files, warnings, previews, and removal', async () => {
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('.task-nav button:nth-of-type(4)')!.click()
-    })
-    await act(async () => {
-      getButton(container, 'Hai kỳ báo cáo').click()
-    })
-
-    const inputs = Array.from(container.querySelectorAll('.period-compare input[type="file"]')) as HTMLInputElement[]
-    expect(inputs).toHaveLength(2)
-
-    mocks.readReportXlsx
-      .mockResolvedValueOnce(makeDocResult('01/2026/TLST-HS', 'Trần Thị A'))
-      .mockResolvedValueOnce(makeDocResult('02/2026/TLST-HS', 'Lê Văn B'))
+    // Both periods are read at the same time, in no fixed order: answer by content
+    mocks.readReportXlsx.mockImplementation(async (data) =>
+      new TextDecoder().decode(data) === 'b1'
+        ? makeDocResult('01/2026/TLST-HS', 'Trần Thị A')
+        : makeDocResult('02/2026/TLST-HS', 'Lê Văn B'),
+    )
     mocks.readDocument.mockResolvedValueOnce({
       sections: [
         {
@@ -232,10 +289,12 @@ describe('App integrations (H2–H5)', () => {
     const beforeFile2 = new File(['b2'], 'ky-truoc-2.docx')
     const afterFile = new File(['a1'], 'ky-sau.xlsx')
 
-    await selectFiles(inputs[0], [beforeFile1, beforeFile2])
-    await selectFiles(inputs[1], [afterFile])
+    await openJob(container, 'So sánh hai kỳ báo cáo', [beforeFile1, afterFile])
+    const inputs = Array.from(container.querySelectorAll('.period-compare input[type="file"]')) as HTMLInputElement[]
+    expect(inputs).toHaveLength(2)
+    await selectFiles(inputs[0], [beforeFile2])
 
-    expect(container.textContent).toContain('Kỳ trước: ky-truoc-2.docx')
+    await until(() => expect(container.textContent).toContain('Kỳ trước: ky-truoc-2.docx'))
     expect(container.textContent).toContain('Kết quả so sánh hai kỳ')
     expect(container.textContent).toContain('Hồ sơ mới: 1')
 
@@ -248,7 +307,6 @@ describe('App integrations (H2–H5)', () => {
   })
 
   it('H4: edits cell from table or issues list, crops source image, clears OCR warning on unchanged save, handles Esc/Ctrl+Enter and confirm on clear', async () => {
-    const convertInput = container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
     const pdf1 = new File(['pdf1'], 'scan-1.pdf', { type: 'application/pdf' })
     const pdf2 = new File(['pdf2'], 'scan-2.pdf', { type: 'application/pdf' })
 
@@ -257,14 +315,14 @@ describe('App integrations (H2–H5)', () => {
       .mockResolvedValueOnce(makeDocResult('12/2026/TLST-HS', 'Ngô Văn D', 50, true))
       .mockResolvedValueOnce(makeDocResult('13/2026/TLST-HS', 'Đỗ Thị E', 95, true))
 
-    await selectFiles(convertInput, [pdf1, pdf2])
+    await openJob(container, 'Chuyển sang Excel', [pdf1, pdf2])
 
     // Open the flagged row from "Kiểm tra dữ liệu"
     const issueRow = container.querySelector('details.issues tr.clickable') as HTMLTableRowElement
     expect(issueRow).toBeTruthy()
     await act(async () => {
       issueRow.click()
-      await new Promise((r) => setTimeout(r, 15))
+      await pause()
     })
 
     const dialog = container.querySelector('dialog.cell-dialog') as HTMLDialogElement
@@ -284,7 +342,7 @@ describe('App integrations (H2–H5)', () => {
     await act(async () => {
       cell.focus()
       cell.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-      await new Promise((r) => setTimeout(r, 15))
+      await pause()
     })
     expect(dialog.open).toBe(true)
     await act(async () => {
@@ -297,7 +355,7 @@ describe('App integrations (H2–H5)', () => {
     const cellAgain = container.querySelector('td.editable[data-cell-key="1. Hình sự:3:1"]') as HTMLTableCellElement
     await act(async () => {
       cellAgain.click()
-      await new Promise((r) => setTimeout(r, 10))
+      await pause()
     })
     const textarea = dialog.querySelector('textarea') as HTMLTextAreaElement
     await setInputValue(textarea, '12/2026/TLST-DS')
@@ -329,9 +387,8 @@ describe('App integrations (H2–H5)', () => {
       root.render(<App />)
     })
 
-    const convertInput = container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
     mocks.readDocument.mockResolvedValueOnce(makeDocResult('05/2026/TLST-HS'))
-    await selectFiles(convertInput, [new File(['x'], 'mau.docx')])
+    await openJob(container, 'Chuyển sang Excel', [new File(['x'], 'mau.docx')])
 
     expect(container.textContent).toContain(CORRUPT_NOTICE)
     expect(container.textContent).toContain(COURT_CONFIG.name)
@@ -365,7 +422,6 @@ describe('App integrations (H2–H5)', () => {
   })
 
   it('K: CellEditor supports "Lưu và xem ô tiếp", "Lưu", "Bỏ qua" with dirty confirm, Ctrl+Enter, and last-issue mode', async () => {
-    const convertInput = container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
     const pdf1 = new File(['pdf1'], 'scan-a.pdf', { type: 'application/pdf' })
     const pdf2 = new File(['pdf2'], 'scan-b.pdf', { type: 'application/pdf' })
     const pdf3 = new File(['pdf3'], 'scan-c.pdf', { type: 'application/pdf' })
@@ -376,13 +432,13 @@ describe('App integrations (H2–H5)', () => {
       .mockResolvedValueOnce(makeDocResult('02/2026/TLST-HS', 'Bình', 45, true))
       .mockResolvedValueOnce(makeDocResult('03/2026/TLST-HS', 'Chi', 50, true))
 
-    await selectFiles(convertInput, [pdf1, pdf2, pdf3])
+    await openJob(container, 'Chuyển sang Excel', [pdf1, pdf2, pdf3])
 
     // Open row 1 (STT 1) from "Kiểm tra dữ liệu"
     const firstIssueRow = container.querySelector('details.issues tr.clickable') as HTMLTableRowElement
     await act(async () => {
       firstIssueRow.click()
-      await new Promise((r) => setTimeout(r, 15))
+      await pause()
     })
 
     const dialog = container.querySelector('dialog.cell-dialog') as HTMLDialogElement
@@ -396,7 +452,7 @@ describe('App integrations (H2–H5)', () => {
     // 1. Skip when unchanged — advances to row 2 without confirm
     await act(async () => {
       getButton(dialog, 'Bỏ qua').click()
-      await new Promise((r) => setTimeout(r, 10))
+      await pause()
     })
     expect(confirmSpy).not.toHaveBeenCalled()
     expect((dialog.querySelector('textarea') as HTMLTextAreaElement).value).toBe('02/2026/TLST-HS')
@@ -414,7 +470,7 @@ describe('App integrations (H2–H5)', () => {
     confirmSpy.mockReturnValueOnce(true)
     await act(async () => {
       getButton(dialog, 'Bỏ qua').click()
-      await new Promise((r) => setTimeout(r, 10))
+      await pause()
     })
     expect(confirmSpy).toHaveBeenCalledTimes(2)
     expect((dialog.querySelector('textarea') as HTMLTextAreaElement).value).toBe('03/2026/TLST-HS')
@@ -426,7 +482,7 @@ describe('App integrations (H2–H5)', () => {
       (dialog.querySelector('textarea') as HTMLTextAreaElement).dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }),
       )
-      await new Promise((r) => setTimeout(r, 10))
+      await pause()
     })
     expect(container.textContent).toContain('31/02/2026')
     expect((dialog.querySelector('textarea') as HTMLTextAreaElement).value).toBe('01/2026/TLST-HS')
@@ -435,7 +491,7 @@ describe('App integrations (H2–H5)', () => {
     await setInputValue(dialog.querySelector('textarea') as HTMLTextAreaElement, '01/2026/TLST-DS')
     await act(async () => {
       getButton(dialog, 'Lưu và xem ô tiếp').click()
-      await new Promise((r) => setTimeout(r, 10))
+      await pause()
     })
     expect(container.textContent).toContain('01/2026/TLST-DS')
     expect((dialog.querySelector('textarea') as HTMLTextAreaElement).value).toBe('02/2026/TLST-HS')
@@ -443,7 +499,7 @@ describe('App integrations (H2–H5)', () => {
     // 5. Save row 2 (clears warning) -> only row 3 remains flagged
     await act(async () => {
       getButton(dialog, 'Lưu và xem ô tiếp').click()
-      await new Promise((r) => setTimeout(r, 10))
+      await pause()
     })
     expect((dialog.querySelector('textarea') as HTMLTextAreaElement).value).toBe('31/02/2026')
     // Last flagged cell: only primary "Lưu" remains (no "Lưu và xem ô tiếp", no "Bỏ qua")
@@ -464,9 +520,8 @@ describe('App integrations (H2–H5)', () => {
   })
 
   it('U1: manages deadline rules, suggests exclude phrase, validates errors, preserves/exports/imports, and omits empty deadlines', async () => {
-    const convertInput = container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
     mocks.readDocument.mockResolvedValueOnce(makeDocResult('01/2026/TLST-DS'))
-    await selectFiles(convertInput, [new File(['x'], 'mau.docx')])
+    await openJob(container, 'Chuyển sang Excel', [new File(['x'], 'mau.docx')])
 
     const templateDetails = container.querySelector('details.template-box') as HTMLDetailsElement
     const deadlineBox = templateDetails.querySelector('fieldset.template-deadlines') as HTMLFieldSetElement
@@ -570,7 +625,6 @@ describe('App integrations (H2–H5)', () => {
   })
 
   it('U2: shows asOf date and deadline summary only when rules exist, keeps asOf on clear filter, and opens issue cell', async () => {
-    const convertInput = container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
     mocks.readDocument.mockResolvedValueOnce({
       sections: [
         {
@@ -586,7 +640,7 @@ describe('App integrations (H2–H5)', () => {
       ],
       info: {},
     })
-    await selectFiles(convertInput, [new File(['x'], 'han.docx')])
+    await openJob(container, 'Chuyển sang Excel', [new File(['x'], 'han.docx')])
 
     // No rules: no asOf control and no deadline summary
     expect(container.textContent).not.toContain('Tính đến ngày')
@@ -615,7 +669,6 @@ describe('App integrations (H2–H5)', () => {
       root.render(<App />)
     })
 
-    const input2 = container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
     mocks.readDocument.mockResolvedValueOnce({
       sections: [
         {
@@ -631,7 +684,7 @@ describe('App integrations (H2–H5)', () => {
       ],
       info: {},
     })
-    await selectFiles(input2, [new File(['x'], 'han.docx')])
+    await openJob(container, 'Chuyển sang Excel', [new File(['x'], 'han.docx')])
 
     const dateInput = Array.from(container.querySelectorAll('.filters label')).find((l) =>
       l.textContent?.includes('Tính đến ngày'),
@@ -680,9 +733,8 @@ describe('App integrations (H2–H5)', () => {
   })
 
   it('U3: exports summary Word report without asOf, shows busy/error states, and manages beforeunload', async () => {
-    const convertInput = container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
     mocks.readDocument.mockResolvedValueOnce(makeDocResult('01/2026/TLST-HS'))
-    await selectFiles(convertInput, [new File(['x'], 'tong-hop.docx')])
+    await openJob(container, 'Chuyển sang Excel', [new File(['x'], 'tong-hop.docx')])
 
     // Only one primary button in the report export bar
     const wordBtn = getButton(container, 'Tải báo cáo Word')
@@ -754,9 +806,9 @@ describe('App integrations (H2–H5)', () => {
     expect(fireBeforeUnload()).toBe(false)
 
     // Edit again and unmount -> removes beforeunload
-    const input3 = container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
+    await act(async () => getButton(container, 'Bỏ hết file').click())
     mocks.readDocument.mockResolvedValueOnce(makeDocResult('11/2026/TLST-HS'))
-    await selectFiles(input3, [new File(['x'], 'unmount.docx')])
+    await openJob(container, 'Chuyển sang Excel', [new File(['x'], 'unmount.docx')])
     const cell3 = container.querySelector('td.editable[data-cell-key="1. Hình sự:3:1"]') as HTMLTableCellElement
     await act(async () => {
       cell3.click()
@@ -772,5 +824,160 @@ describe('App integrations (H2–H5)', () => {
     })
     expect(fireBeforeUnload()).toBe(false)
     root = createRoot(container)
+  })
+  it('offers only the jobs that fit, follows removals, skips old formats, and passes each job its own files', async () => {
+    const word = new File(['w'], 'danh-sach.docx')
+    await selectFiles(homeInput(container), [word, new File(['i'], 'anh.jpg'), new File(['d'], 'cu.doc'), new File(['h'], 'anh.heic')])
+    expect(container.querySelector('.search-note')?.textContent).toContain('Đã bỏ qua 2 file.')
+    expect(Array.from(container.querySelectorAll('.home-files .period-file-name')).map((el) => el.textContent)).toEqual(['danh-sach.docx', 'anh.jpg'])
+    expect(jobLabels(container)).toEqual(expect.arrayContaining(['Chuyển sang Excel', 'Đọc ảnh chụp']))
+
+    mocks.readDocument.mockResolvedValueOnce(makeDocResult('01/2026/TLST-HS'))
+    await pickJob(container, 'Chuyển sang Excel')
+    expect(mocks.readDocument.mock.calls.map(([f]) => f)).toEqual([word])
+    expect(container.querySelector('section.card.merged')?.closest('[hidden]')).toBeNull()
+
+    await act(async () => getButton(container, '← Chọn việc khác').click())
+    expect(container.querySelector('section.card.merged')?.closest('[hidden]')).toBeTruthy()
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Bỏ danh-sach.docx"]')!.click())
+    expect(jobLabels(container)).toEqual(['Đọc ảnh chụp'])
+  })
+
+  it('keeps edited work for the same files and asks before replacing it for changed files', async () => {
+    mocks.readDocument.mockImplementation(async (f) => makeDocResult(f.name === 'a.docx' ? '01/2026/TLST-HS' : '02/2026/TLST-HS'))
+    await openJob(container, 'Chuyển sang Excel', [new File(['a'], 'a.docx')])
+    await editCaseNo(container, '77/2026/TLST-HS')
+    const report = () => container.querySelector('section.card.merged')
+    expect(report()?.textContent).toContain('77/2026/TLST-HS')
+
+    // Same files: the work is still there, nothing is read or asked again
+    await act(async () => getButton(container, '← Chọn việc khác').click())
+    await pickJob(container, 'Chuyển sang Excel')
+    expect(report()?.textContent).toContain('77/2026/TLST-HS')
+    expect(mocks.readDocument).toHaveBeenCalledTimes(1)
+    expect(confirmSpy).not.toHaveBeenCalled()
+
+    // Changed files, declined: stay on the home screen with the work intact
+    await act(async () => getButton(container, '← Chọn việc khác').click())
+    confirmSpy.mockReturnValueOnce(false)
+    await openJob(container, 'Chuyển sang Excel', [new File(['b'], 'b.docx')])
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    expect(confirmSpy).toHaveBeenCalledWith('Bạn có thay đổi chưa tải về. Vẫn muốn bỏ và làm với các file mới?')
+    expect(mocks.readDocument).toHaveBeenCalledTimes(1)
+    expect(report()?.closest('[hidden]')).toBeTruthy()
+    await act(async () => getButton(container, 'Quay lại: Chuyển sang Excel').click())
+    expect(report()?.closest('[hidden]')).toBeNull()
+    expect(report()?.textContent).toContain('77/2026/TLST-HS')
+
+    // Accepted: the tool starts afresh with both files
+    await act(async () => getButton(container, '← Chọn việc khác').click())
+    await pickJob(container, 'Chuyển sang Excel')
+    expect(confirmSpy).toHaveBeenCalledTimes(2)
+    expect(mocks.readDocument).toHaveBeenCalledTimes(3)
+    expect(report()?.textContent).toContain('01/2026/TLST-HS')
+    expect(report()?.textContent).toContain('02/2026/TLST-HS')
+    expect(container.textContent).not.toContain('77/2026/TLST-HS')
+  })
+
+  it('offers a saved session on the home screen and reopens it in the Excel tool', async () => {
+    act(() => root.unmount())
+    const idb = createFakeIdb()
+    idb.setRecord(SESSION_DB_NAME, SESSION_STORE_NAME, SESSION_RECORD_KEY, {
+      version: SESSION_SCHEMA_VERSION,
+      token: 'tab-cu',
+      savedAt: Date.now() - 60_000,
+      files: [{ id: 1, name: 'phien-cu.docx', ...makeDocResult('05/2026/TLST-HS') }],
+    })
+    vi.stubGlobal('indexedDB', idb.factory)
+    try {
+      root = createRoot(container)
+      await act(async () => {
+        root.render(<App />)
+        await pause()
+      })
+      expect(container.querySelectorAll('.session-banner')).toHaveLength(1)
+      expect(container.querySelector('.session-banner')?.closest('[hidden]')).toBeNull()
+      await act(async () => {
+        getButton(container, 'Mở lại').click()
+        await pause()
+      })
+      const report = container.querySelector('section.card.merged')
+      expect(report?.textContent).toContain('05/2026/TLST-HS')
+      expect(report?.closest('[hidden]')).toBeNull()
+      expect(homeInput(container).closest('[hidden]')).toBeTruthy()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('puts the first of two files in A and the second in B', async () => {
+    mocks.readDocument.mockImplementation(async (f) => ({ sections: [{ title: `Mục của ${f.name}`, tables: [[['STT', 'Họ tên'], ['1', 'An']]] }], info: {} }))
+    await openJob(container, 'So sánh hai danh sách', [new File(['1'], 'mot.docx'), new File(['2'], 'hai.docx')])
+    const sides = Array.from(container.querySelectorAll('.side'))
+    expect(sides.map((el) => el.querySelector('h3')?.textContent)).toEqual(['File A', 'File B'])
+    expect(sides.map((el) => el.querySelector('option')?.textContent)).toEqual(['Mục của mot.docx (2 dòng)', 'Mục của hai.docx (2 dòng)'])
+  })
+
+  it('swaps the two periods and recomputes the result', async () => {
+    const later = makeDocResult('01/2026/TLST-HS')
+    later.sections[0].tables[0].push(['2', '02/2026/TLST-HS', 'HS', 'Nguyễn Văn Giả'])
+    mocks.readDocument.mockImplementation(async (f) => (f.name === 'ky-1.docx' ? makeDocResult('01/2026/TLST-HS') : later))
+    await openJob(container, 'So sánh hai kỳ báo cáo', [new File(['1'], 'ky-1.docx'), new File(['2'], 'ky-2.docx')])
+    const names = () => Array.from(container.querySelectorAll('.period-compare .period-file-name')).map((el) => el.getAttribute('title'))
+    expect(names()).toEqual(['ky-1.docx', 'ky-2.docx'])
+    expect(container.querySelector('.report-count')?.textContent).toContain('Hồ sơ mới: 1 · Không còn trong danh sách: 0')
+    await act(async () => getButton(container, 'Đổi chỗ hai kỳ').click())
+    expect(names()).toEqual(['ky-2.docx', 'ky-1.docx'])
+    expect(container.querySelector('.report-count')?.textContent).toContain('Hồ sơ mới: 0 · Không còn trong danh sách: 1')
+  })
+  it('lists every open job on the home screen and goes back to the chosen one', async () => {
+    mocks.readDocument.mockImplementation(async () => makeDocResult('01/2026/TLST-HS'))
+    const openJobs = () => Array.from(container.querySelectorAll('nav[aria-label="Việc đang mở"] button')).map((b) => b.textContent)
+    expect(openJobs()).toEqual([])
+    await openJob(container, 'Chuyển sang Excel', [new File(['a'], 'a.docx')])
+    await act(async () => getButton(container, '← Chọn việc khác').click())
+    await pickJob(container, 'So sánh hai kỳ báo cáo')
+    await act(async () => getButton(container, '← Chọn việc khác').click())
+    expect(openJobs()).toEqual(['Quay lại: Chuyển sang Excel', 'Quay lại: So sánh hai kỳ báo cáo'])
+
+    await act(async () => getButton(container, 'Quay lại: Chuyển sang Excel').click())
+    expect(container.querySelector('section.card.merged')?.closest('[hidden]')).toBeNull()
+    expect(container.querySelector('.period-compare')?.closest('[hidden]')).toBeTruthy()
+
+    // A cleared job is no longer open
+    await act(async () => getButton(container, 'Xóa tất cả').click())
+    expect(openJobs()).toEqual(['Quay lại: So sánh hai kỳ báo cáo'])
+  })
+
+  it('still counts an edit made while an export was running as not exported', async () => {
+    const warns = () => {
+      const ev = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(ev)
+      return ev.defaultPrevented
+    }
+    mocks.readDocument.mockResolvedValueOnce(makeDocResult('01/2026/TLST-HS'))
+    await openJob(container, 'Chuyển sang Excel', [new File(['a'], 'a.docx')])
+    await editCaseNo(container, '02/2026/TLST-HS')
+    let finish!: (r: { url: string }) => void
+    mocks.pushToGoogleSheet.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    await act(async () => getButton(container, 'Đẩy lên Google Sheet').click())
+    await editCaseNo(container, '03/2026/TLST-HS')
+    await act(async () => finish({ url: 'https://sheet.test/1' }))
+    expect(warns()).toBe(true)
+
+    // Nothing changed during the next push, so everything is exported
+    await act(async () => getButton(container, 'Đẩy lên Google Sheet').click())
+    expect(warns()).toBe(false)
+
+    // The Word report follows the same rule
+    let finishWord!: (b: Blob) => void
+    mocks.reportToDocx.mockImplementationOnce(() => new Promise((resolve) => { finishWord = resolve }))
+    await editCaseNo(container, '04/2026/TLST-HS')
+    await act(async () => { getButton(container, 'Tải báo cáo Word').click(); await pause() })
+    await editCaseNo(container, '05/2026/TLST-HS')
+    await act(async () => { finishWord(new Blob(['docx'])); await pause() })
+    expect(warns()).toBe(true)
+    await act(async () => { getButton(container, 'Tải báo cáo Word').click(); await pause() })
+    expect(warns()).toBe(false)
   })
 })

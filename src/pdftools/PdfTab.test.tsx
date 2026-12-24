@@ -3,8 +3,10 @@ import { PDFDocument } from '@cantoo/pdf-lib'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from '../App'
 import { PASSWORD_ERROR } from './pages'
 import { PdfTab } from './PdfTab'
+import { WordTab } from './WordTab'
 
 interface Deferred<T> {
   promise: Promise<T>
@@ -42,6 +44,8 @@ vi.mock('../download', async (importOriginal) => {
   }
 })
 
+vi.mock('../google/sheets', () => ({ googleConfigured: () => false, pushToGoogleSheet: vi.fn() }))
+
 vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({
   default: 'mock-pdf-worker.mjs',
 }))
@@ -65,12 +69,17 @@ async function makePdfFile(name: string, sizes: Array<[number, number]>): Promis
   return new File([bytes], name, { type: 'application/pdf' })
 }
 
+/** Several short waits: on a busy machine one long timer can fire before the work it waits for. */
+async function pause() {
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 4))
+}
+
 async function selectFiles(container: HTMLElement, files: File[]) {
   const input = container.querySelector('input[type="file"]') as HTMLInputElement
   Object.defineProperty(input, 'files', { value: files, configurable: true })
   await act(async () => {
     input.dispatchEvent(new Event('change', { bubbles: true }))
-    await new Promise((r) => setTimeout(r, 20))
+    await pause()
   })
 }
 
@@ -80,10 +89,8 @@ function getButton(container: HTMLElement, text: string): HTMLButtonElement {
   return btn
 }
 
-async function flushTimers(ms = 20) {
-  await act(async () => {
-    await new Promise((r) => setTimeout(r, ms))
-  })
+async function flushTimers() {
+  await act(pause)
 }
 
 function makeMockDoc(numPages: number, onRender?: (pageNum: number) => Promise<void>) {
@@ -143,27 +150,85 @@ describe('PdfTab', () => {
     toDataURLSpy.mockRestore()
   })
 
-  it('keeps PDF page order and selection across the Word switch', async () => {
+  const pick = async (label: string) => {
+    const job = Array.from(container.querySelectorAll<HTMLButtonElement>('.task-list button')).find(
+      (b) => b.querySelector('.task-label')?.textContent === label,
+    )
+    act(() => job!.click())
+    await flushTimers()
+  }
+  const back = () => act(() => getButton(container, '← Chọn việc khác').click())
+
+  it('keeps PDF page order and selection while other jobs are open', async () => {
+    act(() => root.render(<App />))
     const { doc, destroy } = makeMockDoc(2)
     mocks.getDocument.mockReturnValue({ promise: Promise.resolve(doc), destroy })
-    await selectFiles(container, [await makePdfFile('test.pdf', [[200, 300], [300, 200]])])
+    mocks.renderWord.mockResolvedValue({ width: 800, note: '' })
+    await selectFiles(container, [await makePdfFile('test.pdf', [[200, 300], [300, 200]]), new File(['a'], 'a.docx')])
+    await pick('Tách, gộp, xoay trang')
     await flushTimers()
     act(() => container.querySelector<HTMLInputElement>('.pdf-page input')!.click())
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="Đưa trang 1 sang phải"]')!.click())
-    act(() => getButton(container, 'Word, Excel sang PDF').click())
-    expect(container.querySelector('input')?.accept).toBe('.docx,.xlsx')
-    act(() => getButton(container, 'Tìm được chữ').click())
+    back()
+    await pick('Chuyển sang PDF')
+    expect(container.querySelector('input[accept=".docx,.xlsx"]')?.closest('[hidden]')).toBeNull()
+    expect(container.querySelector('iframe')).toBeTruthy()
+    back()
+    await pick('Tìm được chữ trong PDF scan')
     expect(container.textContent).toContain('Làm PDF scan tìm được chữ')
-    act(() => getButton(container, 'Tách, gộp trang').click())
+    back()
+    await pick('Tách, gộp, xoay trang')
     expect(container.querySelectorAll('.pdf-page')).toHaveLength(2)
+    expect(container.querySelector('.pdf-page')?.closest('[hidden]')).toBeNull()
     expect(container.querySelector('.pdf-page.selected')?.textContent).toContain('Trang 2')
+  })
+
+  it('asks before dropping edited pages for changed files', async () => {
+    const confirm = vi.fn().mockReturnValue(false)
+    vi.stubGlobal('confirm', confirm)
+    try {
+      act(() => root.render(<App />))
+      mocks.getDocument.mockImplementation(() => {
+        const { doc, destroy } = makeMockDoc(1)
+        return { promise: Promise.resolve(doc), destroy }
+      })
+      await selectFiles(container, [await makePdfFile('a.pdf', [[200, 300]])])
+      await pick('Tách, gộp, xoay trang')
+      act(() => container.querySelector<HTMLButtonElement>('[aria-label="Xoay trang 1 90 độ"]')!.click())
+      back()
+      await selectFiles(container, [await makePdfFile('b.pdf', [[200, 300]])])
+      await pick('Tách, gộp, xoay trang')
+      expect(confirm).toHaveBeenCalledTimes(1)
+      expect(container.querySelectorAll('.pdf-page')).toHaveLength(1)
+      expect(container.querySelector<HTMLElement>('.pdf-thumb')?.style.transform).toBe('rotate(90deg)')
+
+      confirm.mockReturnValue(true)
+      await pick('Tách, gộp, xoay trang')
+      await flushTimers()
+      expect(container.querySelectorAll('.pdf-page')).toHaveLength(2)
+      expect(container.querySelector<HTMLElement>('.pdf-thumb')?.style.transform).not.toBe('rotate(90deg)')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('goes back to the home screen file after another file was opened inside the PDF job', async () => {
+    act(() => root.render(<App />))
+    mocks.renderWord.mockResolvedValue({ width: 800, note: '' })
+    await selectFiles(container, [new File(['a'], 'a.docx')])
+    await pick('Chuyển sang PDF')
+    const input = container.querySelector('input[accept=".docx,.xlsx"]')!
+    await selectFiles(input.parentElement!, [new File(['b'], 'b.docx')])
+    back()
+    await pick('Chuyển sang PDF')
+    expect(mocks.renderWord.mock.calls.map(([f]) => f.name)).toEqual(['a.docx', 'b.docx', 'a.docx'])
   })
 
   it('previews and downloads the same converted Word file', async () => {
     const blob = new Blob(['Bảng'])
     mocks.xlsxToDocx.mockResolvedValueOnce({ blob, notes: ['Một dòng ẩn'] })
     mocks.renderWord.mockResolvedValueOnce({ width: 800, note: 'Ghi chú in' })
-    act(() => getButton(container, 'Word, Excel sang PDF').click())
+    act(() => root.render(<WordTab />))
     await selectFiles(container, [new File(['a'], 'Bang.01.XLSX')])
     const [file] = mocks.renderWord.mock.calls[0]
     expect(file.name).toBe('Bang.01.docx')
@@ -177,7 +242,7 @@ describe('PdfTab', () => {
   it('ignores conversion after switching files and explains legacy xls', async () => {
     const first = deferred<{ blob: Blob, notes: string[] }>()
     mocks.xlsxToDocx.mockReturnValueOnce(first.promise)
-    act(() => getButton(container, 'Word, Excel sang PDF').click())
+    act(() => root.render(<WordTab />))
     await selectFiles(container, [new File(['a'], 'a.xlsx')])
     expect(mocks.xlsxToDocx).toHaveBeenCalledOnce()
     await selectFiles(container, [new File(['b'], 'b.xls')])
@@ -190,7 +255,7 @@ describe('PdfTab', () => {
 
   it('prints the same iframe as the Word preview', async () => {
     mocks.renderWord.mockResolvedValueOnce({ width: 800, note: 'Bỏ qua ảnh đầu trang' })
-    act(() => getButton(container, 'Word, Excel sang PDF').click())
+    act(() => root.render(<WordTab />))
     await selectFiles(container, [new File(['a'], 'a.docx')])
     const iframe = container.querySelector('iframe')
     expect(iframe).toBe(mocks.renderWord.mock.calls[0][1])
@@ -202,7 +267,7 @@ describe('PdfTab', () => {
   it('ignores a late Word result after replacing the document', async () => {
     const first = deferred<{ width: number; note: string }>()
     mocks.renderWord.mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error('File mới bị hỏng'))
-    act(() => getButton(container, 'Word, Excel sang PDF').click())
+    act(() => root.render(<WordTab />))
     await selectFiles(container, [new File(['a'], 'a.docx')])
     expect(container.querySelector('iframe')?.getAttribute('sandbox')).toBe('allow-same-origin allow-modals')
     await selectFiles(container, [new File(['b'], 'b.docx')])
@@ -286,7 +351,7 @@ describe('PdfTab', () => {
     // Split selected pages
     await act(async () => {
       getButton(container, 'Tách trang đã chọn').click()
-      await new Promise((r) => setTimeout(r, 30))
+      await pause()
     })
 
     expect(mocks.download).toHaveBeenCalledTimes(1)
@@ -301,7 +366,7 @@ describe('PdfTab', () => {
     // Export all remaining pages
     await act(async () => {
       getButton(container, 'Tải PDF').click()
-      await new Promise((r) => setTimeout(r, 30))
+      await pause()
     })
     expect(mocks.download).toHaveBeenCalledTimes(2)
     expect(mocks.download.mock.calls[1][1]).toBe('tai-lieu.pdf')
@@ -339,7 +404,7 @@ describe('PdfTab', () => {
     })
     await act(async () => {
       page1Render.resolve()
-      await new Promise((r) => setTimeout(r, 20))
+      await pause()
     })
 
     expect(mockDoc.destroy).toHaveBeenCalled()
@@ -374,7 +439,7 @@ describe('PdfTab', () => {
     // Finish opening B — B must not have been pruned silently
     await act(async () => {
       openB.resolve(docB.doc)
-      await new Promise((r) => setTimeout(r, 30))
+      await pause()
     })
 
     expect(container.querySelectorAll('.pdf-page')).toHaveLength(1)
@@ -383,7 +448,7 @@ describe('PdfTab', () => {
     // Export B to confirm its backing buffer was preserved
     await act(async () => {
       getButton(container, 'Tải PDF').click()
-      await new Promise((r) => setTimeout(r, 30))
+      await pause()
     })
     expect(mocks.download).toHaveBeenCalledTimes(1)
     expect(mocks.download.mock.calls[0][1]).toBe('B.pdf')

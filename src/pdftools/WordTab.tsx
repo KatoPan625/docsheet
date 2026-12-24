@@ -3,11 +3,12 @@ import { baseName, download } from '../download'
 import { DropZone, Spinner } from '../ui'
 import { printWord, renderWord } from './wordPrint'
 
-export function WordTab() {
-  const [{ files, version }, setSelection] = useState({ files: [] as File[], version: 0 })
+export function WordTab({ initialFiles = [], onReplace }: { initialFiles?: File[]; onReplace?: () => void }) {
+  const [{ files, version }, setSelection] = useState({ files: initialFiles, version: 0 })
 
   return (
     <div className="content-narrow">
+      <h2 className={files.length ? 'sr-only' : 'tab-title'}>Chuyển Word, Excel sang PDF</h2>
       <DropZone
         accept=".docx,.xlsx"
         compact={files.length === 1}
@@ -17,6 +18,7 @@ export function WordTab() {
         cta={files.length === 1 ? 'Đổi file' : 'Chọn file'}
         onFiles={(next) => {
           if (!next.length) return
+          onReplace?.()
           setSelection({ files: next, version: version + 1 })
         }}
       />

@@ -14,7 +14,6 @@
   --btn-primary-bg: var(--accent);
   --btn-primary-hover: #0058b0;
   --btn-primary-text: #ffffff;
-  --seg-active: var(--bg);
   --surface-elevated: var(--bg);
   --paper: #ffffff;
   --danger-soft: color-mix(in srgb, var(--danger) 12%, var(--bg));
@@ -45,7 +44,6 @@
     --btn-primary-bg: #0071e3;
     --btn-primary-hover: #0066cc;
     --btn-primary-text: #ffffff;
-    --seg-active: #636366;
     --surface-elevated: var(--fill);
     --shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.6);
     --backdrop: rgba(0, 0, 0, 0.65);

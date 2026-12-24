@@ -92,7 +92,7 @@ export function DropZone({
   )
 }
 
-/** Shared export buttons: download .xlsx / push to a new Google Sheet. */
+/** Shared export buttons: download .xlsx / push to a new Google Sheet. Pass a new `sheets` array only when the data changed. */
 export function ExportButtons({
   title,
   sheets,
@@ -107,20 +107,28 @@ export function ExportButtons({
   onExported?: () => void
 }) {
   const [busy, setBusy] = useState(false)
-  const [link, setLink] = useState('')
+  const [pushed, setPushed] = useState<{ url: string; sheets: Sheet[] } | null>(null)
   const [err, setErr] = useState('')
+  // an edit made while the export was running is not in it, so it still counts as unexported
+  const latest = useRef(sheets)
+  useEffect(() => {
+    latest.current = sheets
+  }, [sheets])
+  const exported = () => {
+    if (latest.current === sheets) onExported?.()
+  }
   const downloadXlsx = async () => {
     download(await sheetsToXlsx(sheets), title + '.xlsx')
-    onExported?.()
+    exported()
   }
   const push = async () => {
     setBusy(true)
     setErr('')
     try {
       const r = await pushToGoogleSheet(title, sheets)
-      setLink(r.url)
+      setPushed({ url: r.url, sheets })
       if (r.warning) setErr(r.warning)
-      onExported?.()
+      exported()
     } catch (e) {
       setErr((e as Error).message)
     } finally {
@@ -141,9 +149,10 @@ export function ExportButtons({
       >
         {busy ? 'Đang đẩy…' : 'Đẩy lên Google Sheet'}
       </button>
-      {link && (
-        <a href={link} target="_blank" rel="noreferrer">
-          Mở Google Sheet
+      {pushed && (
+        <a href={pushed.url} target="_blank" rel="noreferrer">
+          {/* the data changed since the push: that Google Sheet does not have the changes */}
+          {pushed.sheets === sheets ? 'Mở Google Sheet' : 'Mở bản đã đẩy trước đó'}
         </a>
       )}
       {err && <span className="error">{err}</span>}

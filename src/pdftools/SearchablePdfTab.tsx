@@ -10,8 +10,8 @@ interface SearchResult {
   avgConfidence: number
 }
 
-export function SearchablePdfTab() {
-  const [file, setFile] = useState<File | null>(null)
+export function SearchablePdfTab({ initialFiles, onReplace }: { initialFiles?: File[]; onReplace?: () => void }) {
+  const [file, setFile] = useState<File | null>(initialFiles?.[0] ?? null)
   const [running, setRunning] = useState(false)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const [result, setResult] = useState<SearchResult | null>(null)
@@ -23,6 +23,7 @@ export function SearchablePdfTab() {
   const chooseFiles = (files: File[]) => {
     const picked = files[0]
     if (!picked) return
+    onReplace?.()
     setResult(null)
     setError('')
     if (!picked.name.toLowerCase().endsWith('.pdf')) {
@@ -73,7 +74,7 @@ export function SearchablePdfTab() {
 
   return (
     <div className="content-narrow searchable-pdf">
-      <h2 className="tab-title">Làm PDF scan tìm được chữ</h2>
+      <h2 className={file ? 'sr-only' : 'tab-title'}>Làm PDF scan tìm được chữ</h2>
       <DropZone
         accept=".pdf"
         multiple={false}

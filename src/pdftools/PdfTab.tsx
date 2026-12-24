@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
-import { WordTab } from './WordTab'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { baseName, download } from '../download'
 import { DropZone, Spinner } from '../ui'
 import { assemblePdf, parsePageRanges, PASSWORD_ERROR, type PageRef, type Rotation } from './pages'
-import { SearchablePdfTab } from './SearchablePdfTab'
+import { useInitialFiles } from '../useInitialFiles'
 
 interface SourceRecord {
   id: number
@@ -115,8 +114,15 @@ function TrashIcon() {
   )
 }
 
-export function PdfTab() {
-  const [mode, setMode] = useState<'pages' | 'word' | 'search'>('pages')
+export function PdfTab({
+  initialFiles,
+  onClear,
+  onUnsaved,
+}: {
+  initialFiles?: File[]
+  onClear?: () => void
+  onUnsaved?: (unsaved: boolean) => void
+}) {
   const [pages, setPages] = useState<PageItem[]>([])
   const [errors, setErrors] = useState<string[]>([])
   const [progress, setProgress] = useState('')
@@ -355,6 +361,7 @@ export function PdfTab() {
   }
 
   const movePage = (index: number, delta: -1 | 1) => {
+    onUnsaved?.(true)
     setPages((prev) => {
       const nextIndex = index + delta
       if (nextIndex < 0 || nextIndex >= prev.length) return prev
@@ -366,6 +373,7 @@ export function PdfTab() {
   }
 
   const rotatePage = (id: number) => {
+    onUnsaved?.(true)
     setPages((prev) =>
       prev.map((p) => (p.id === id ? { ...p, rotate: nextRotation(p.rotate) } : p)),
     )
@@ -376,6 +384,7 @@ export function PdfTab() {
   }
 
   const removePage = (id: number) => {
+    onUnsaved?.(true)
     activePageIdsRef.current.delete(id)
     const remaining = pages.filter((p) => p.id !== id)
     pruneUnusedSources(remaining)
@@ -386,6 +395,7 @@ export function PdfTab() {
   const removeSelected = () => {
     const removed = pages.filter((p) => p.selected)
     if (!removed.length) return
+    onUnsaved?.(true)
     for (const p of removed) activePageIdsRef.current.delete(p.id)
     const remaining = pages.filter((p) => !p.selected)
     pruneUnusedSources(remaining)
@@ -405,6 +415,8 @@ export function PdfTab() {
     setRangeText('')
     setRangeError('')
     setProgress('')
+    onUnsaved?.(false)
+    onClear?.()
   }
 
   const applyRange = (e: FormEvent) => {
@@ -442,6 +454,7 @@ export function PdfTab() {
       const bytes = await assemblePdf(sourceBuffers, refs)
       const outName = buildOutputName(uniqueNames(target), target.length, mode)
       download(new Blob([bytes], { type: 'application/pdf' }), outName)
+      if (mode === 'all') onUnsaved?.(false)
     } catch (err) {
       appendError(`Xuất PDF: ${(err as Error).message}`)
     } finally {
@@ -449,39 +462,14 @@ export function PdfTab() {
     }
   }
 
+  useInitialFiles(initialFiles, (list) => void addFiles(list))
+
   const selectedPages = pages.filter((p) => p.selected)
   const selectedCount = selectedPages.length
   const hasPages = pages.length > 0
-  const word = mode === 'word'
-  const search = mode === 'search'
-
-  const header = (
-    <>
-      <h2 className={(mode === 'pages' && hasPages) || search ? 'sr-only' : 'tab-title'}>
-        {word ? 'Chuyển Word, Excel sang PDF' : search ? 'Làm PDF scan tìm được chữ' : 'Tách, gộp, xoay trang PDF'}
-      </h2>
-      <div className="segmented segmented-3" role="group" aria-label="Chế độ PDF"
-        style={{ '--seg-index': mode === 'pages' ? 0 : word ? 1 : 2 } as CSSProperties}>
-        <span className="segmented-thumb" aria-hidden="true" />
-        <button type="button" className={mode === 'pages' ? 'active' : undefined} aria-pressed={mode === 'pages'} onClick={() => setMode('pages')}>
-          Tách, gộp trang
-        </button>
-        <button type="button" className={word ? 'active' : undefined} aria-pressed={word} onClick={() => setMode('word')}>
-          Word, Excel sang PDF
-        </button>
-        <button type="button" className={search ? 'active' : undefined} aria-pressed={search} onClick={() => setMode('search')}>
-          Tìm được chữ
-        </button>
-      </div>
-    </>
-  )
-
-  if (word) return <>{header}<WordTab /></>
-  if (search) return <>{header}<SearchablePdfTab /></>
-
   return (
     <>
-      {header}
+      <h2 className={hasPages ? 'sr-only' : 'tab-title'}>Tách, gộp, xoay trang PDF</h2>
       <div className="content-narrow">
         <DropZone
           accept=".pdf"

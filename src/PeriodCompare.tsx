@@ -6,6 +6,7 @@ import { acceptOf, readDocument, type OcrSummary } from './extract'
 import { groupFiles } from './merge/merge'
 import { useTemplate } from './report/useTemplate'
 import { DropZone, ExportButtons, Preview, Spinner } from './ui'
+import { useInitialFiles } from './useInitialFiles'
 
 interface PeriodFile {
   id: number
@@ -89,7 +90,8 @@ function PeriodSide({
   )
 }
 
-export function PeriodCompare() {
+/** The first of `initialFiles` is the earlier period. */
+export function PeriodCompare({ initialFiles }: { initialFiles?: File[] }) {
   const { template } = useTemplate()
   const [beforeFiles, setBeforeFiles] = useState<PeriodFile[]>([])
   const [afterFiles, setAfterFiles] = useState<PeriodFile[]>([])
@@ -132,6 +134,16 @@ export function PeriodCompare() {
     setFiles((prev) => [...prev, ...loaded])
   }
 
+  useInitialFiles(initialFiles, ([before, after]) => {
+    void addTo('before', [before])
+    if (after) void addTo('after', [after])
+  })
+  const reading = Object.keys(beforeProgress).length + Object.keys(afterProgress).length > 0
+  const swap = () => {
+    setBeforeFiles(afterFiles)
+    setAfterFiles(beforeFiles)
+  }
+
   const beforeOk = useMemo(() => beforeFiles.filter((f) => !f.error), [beforeFiles])
   const afterOk = useMemo(() => afterFiles.filter((f) => !f.error), [afterFiles])
   const beforeGrouped = useMemo(() => groupFiles(beforeOk), [beforeOk])
@@ -155,6 +167,7 @@ export function PeriodCompare() {
 
   return (
     <div className="period-compare">
+      <h2 className={anyFile || initialFiles?.length ? 'sr-only' : 'tab-title'}>So sánh hai kỳ báo cáo</h2>
       <div className="content-narrow" style={{ width: '100%' }}>
         <div className="sides">
           <PeriodSide
@@ -174,6 +187,11 @@ export function PeriodCompare() {
             onClear={() => setAfterFiles([])}
           />
         </div>
+        {beforeFiles.length > 0 && afterFiles.length > 0 && (
+          <div className="actions">
+            <button type="button" disabled={reading} onClick={swap}>Đổi chỗ hai kỳ</button>
+          </div>
+        )}
         {!anyFile && <p className="foot-note">File được xử lý ngay trên máy bạn.</p>}
         {warnings.map((w, i) => (
           <p key={i} className="error">

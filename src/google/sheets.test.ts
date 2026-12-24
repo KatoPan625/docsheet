@@ -94,6 +94,18 @@ it('keeps vertical header merges out of the filter range', async () => {
   expect(format('mergeCells', 101)).toHaveLength(2) // no filter: "STT" is still merged down
 })
 
+it('gives long text more width than the row numbers', async () => {
+  const s = list(2)
+  s.rows[3][1] = 'Tranh chấp hợp đồng thử nghiệm '.repeat(6)
+  await push('Báo cáo', [s, { name: 'Trống', rows: [], headerRows: [] }])
+  const [stt, text, ...rest] = format('updateDimensionProperties')
+  expect(rest).toEqual([])
+  expect(stt.range).toEqual({ sheetId: 100, dimension: 'COLUMNS', startIndex: 0, endIndex: 1 })
+  expect(stt.properties.pixelSize).toBeLessThan(100) // 100 = Google's default
+  expect(text.properties.pixelSize).toBeGreaterThan(300)
+  expect(format('updateDimensionProperties', 101)).toEqual([])
+})
+
 it('joins the notes of one cell and lets the error colour win', async () => {
   const marks: Sheet['marks'] = [
     { row: 3, col: 0, level: 'error', msg: 'Trùng số' },

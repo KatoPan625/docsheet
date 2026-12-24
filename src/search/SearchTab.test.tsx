@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import type { Item } from '../docx/parseDocx'
 import type { Sheet } from '../excel/xlsx'
+import { acceptOf } from '../extract'
 import type { ReadPagesResult } from '../pdf/parsePdf'
+import { HOME_EXTS } from '../tasks'
 
 const mocks = vi.hoisted(() => ({
   readDocxItems: vi.fn<(data: ArrayBuffer) => Promise<Item[]>>(),
@@ -53,10 +55,47 @@ async function setInputValue(el: HTMLInputElement, value: string) {
   })
 }
 
+/** Several short waits: on a busy machine one long timer can fire before the work it waits for. */
+async function pause() {
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 4))
+}
+
 async function flush() {
   await act(async () => {
-    await new Promise((r) => setTimeout(r, 20))
+    await pause()
   })
+}
+
+async function chooseFiles(input: HTMLInputElement, files: File[]) {
+  Object.defineProperty(input, 'files', { value: files, configurable: true })
+  await act(async () => {
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+
+async function pickSearch(container: HTMLElement) {
+  const job = Array.from(container.querySelectorAll<HTMLButtonElement>('.task-list button')).find(
+    (b) => b.querySelector('.task-label')?.textContent === 'Tìm hồ sơ',
+  )
+  await act(async () => job!.click())
+  await flush()
+}
+
+/** Give files to the home screen, then open the search with them. */
+async function openSearch(container: HTMLElement, files: File[]) {
+  await chooseFiles(container.querySelector(`input[accept="${acceptOf(HOME_EXTS)}"]`) as HTMLInputElement, files)
+  await pickSearch(container)
+}
+
+async function dropEntry(panel: HTMLElement, entry: unknown) {
+  await act(async () => {
+    const ev = new Event('drop', { bubbles: true, cancelable: true })
+    Object.defineProperty(ev, 'dataTransfer', {
+      value: { files: [], items: [{ kind: 'file', webkitGetAsEntry: () => entry }] },
+    })
+    panel.querySelector('.drop')!.dispatchEvent(ev)
+  })
+  await flush()
 }
 
 function makeTableItems(rows: string[][]): Item[] {
@@ -67,7 +106,7 @@ function getActivePanel(container: HTMLElement): HTMLElement {
   const panels = Array.from(container.querySelectorAll('main > div')).filter(
     (el): el is HTMLElement => el instanceof HTMLElement && !el.hidden,
   )
-  return panels[panels.length - 1] ?? container
+  return panels[0] ?? container
 }
 
 describe('SearchTab (S2)', () => {
@@ -90,9 +129,6 @@ describe('SearchTab (S2)', () => {
     act(() => {
       root.render(<App />)
     })
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('.task-nav button:last-of-type')!.click()
-    })
   })
 
   afterEach(() => {
@@ -102,11 +138,7 @@ describe('SearchTab (S2)', () => {
     container.remove()
   })
 
-  it('adds 5th tab "Tìm hồ sơ", drops folder with multi-batch readEntries, skips temp/unsupported/duplicates, focuses search, highlights, and expands rows', async () => {
-    const navButtons = Array.from(container.querySelectorAll('.task-nav .task-label')).map((b) => b.textContent?.trim())
-    expect(navButtons).toEqual(['Chuyển sang Excel', 'Tạo, sửa PDF', 'Đọc ảnh chụp', 'So sánh', 'Tìm hồ sơ'])
-    expect(container.textContent).toContain('Tìm hồ sơ trong nhiều file')
-
+  it('offers "Tìm hồ sơ" for a dropped folder with multi-batch readEntries, skips temp/unsupported/duplicates, focuses search, highlights, and expands rows', async () => {
     const makeFileEntry = (name: string, content = 'x', lastModified = 10) => {
       const f = new File([content], name, { lastModified })
       return { isFile: true, isDirectory: false, name, file: (cb: (file: File) => void) => cb(f) }
@@ -145,37 +177,27 @@ describe('SearchTab (S2)', () => {
         ]),
       )
 
-    const panel = getActivePanel(container)
-    const drop = panel.querySelector('.drop') as HTMLLabelElement
-    await act(async () => {
-      const ev = new Event('drop', { bubbles: true, cancelable: true })
-      Object.defineProperty(ev, 'dataTransfer', {
-        value: {
-          files: [],
-          items: [{ kind: 'file', webkitGetAsEntry: () => dirEntry }],
-        },
-      })
-      drop.dispatchEvent(ev)
-    })
-    await flush()
+    await dropEntry(getActivePanel(container), dirEntry)
+    expect(container.textContent).toContain('Đã bỏ qua 2 file.')
+    const jobs = Array.from(container.querySelectorAll('.task-list .task-label')).map((b) => b.textContent?.trim())
+    expect(jobs).toEqual([
+      'Chuyển sang Excel', 'Chuyển sang PDF', 'Chuyển sang Markdown', 'So sánh hai danh sách', 'So sánh hai kỳ báo cáo', 'Tìm hồ sơ',
+    ])
 
-    expect(container.textContent).toContain('Đã bỏ qua 2 file không hỗ trợ hoặc file ẩn.')
+    // Dropping the same folder again on the home screen adds nothing
+    batch = 0
+    await dropEntry(getActivePanel(container), dirEntry)
+    expect(container.querySelectorAll('.home-files li')).toHaveLength(2)
+
+    await pickSearch(container)
+    expect(container.textContent).toContain('Tìm hồ sơ trong nhiều file')
     const searchInput = container.querySelector('input.search-input') as HTMLInputElement
     expect(document.activeElement).toBe(searchInput)
 
-    // Dropping the same folder again skips duplicates
+    // Dropping it on the search tool skips temp, unsupported and duplicate files
     batch = 0
-    await act(async () => {
-      const ev = new Event('drop', { bubbles: true, cancelable: true })
-      Object.defineProperty(ev, 'dataTransfer', {
-        value: {
-          files: [],
-          items: [{ kind: 'file', webkitGetAsEntry: () => dirEntry }],
-        },
-      })
-      drop.dispatchEvent(ev)
-    })
-    await flush()
+    await dropEntry(getActivePanel(container), dirEntry)
+    expect(container.textContent).toContain('Đã bỏ qua 2 file không hỗ trợ hoặc file ẩn.')
     expect(container.textContent).toContain('Đã bỏ qua 2 file trùng.')
 
     // Search unfolded text
@@ -219,14 +241,9 @@ describe('SearchTab (S2)', () => {
         }),
     )
 
-    const folderInput = container.querySelector('input[type="file"][webkitdirectory]') as HTMLInputElement
-    const files = ['1.docx', '2.docx', '3.docx', '4.docx'].map((name) => new File(['x'], name))
-    Object.defineProperty(folderInput, 'files', { value: files, configurable: true })
-
-    await act(async () => {
-      folderInput.dispatchEvent(new Event('change', { bubbles: true }))
-      await new Promise((r) => setTimeout(r, 10))
-    })
+    const folderInput = () => getActivePanel(container).querySelector('input[type="file"][webkitdirectory]') as HTMLInputElement
+    await chooseFiles(folderInput(), ['1.docx', '2.docx', '3.docx', '4.docx'].map((name) => new File(['x'], name)))
+    await pickSearch(container)
 
     expect(maxActive).toBe(2)
     expect(container.textContent).toContain('Đã đọc 0/4 file')
@@ -235,7 +252,7 @@ describe('SearchTab (S2)', () => {
     await act(async () => {
       resolvers[0]()
       resolvers[1]()
-      await new Promise((r) => setTimeout(r, 15))
+      await pause()
     })
     expect(container.textContent).toContain('Đã đọc 2/4 file')
     expect(container.textContent).toContain('1 file không đọc được')
@@ -244,9 +261,14 @@ describe('SearchTab (S2)', () => {
       getButton(container, 'Dừng').click()
       resolvers[2]?.()
       resolvers[3]?.()
-      await new Promise((r) => setTimeout(r, 15))
+      await pause()
     })
     expect(container.querySelector('.search-progress')).toBeNull()
+
+    // The tool's own folder picker still adds files
+    await chooseFiles(folderInput(), [new File(['x'], '5.docx')])
+    await flush()
+    expect(container.textContent).toContain('Đã đọc 0/1 file')
   })
 
   it('defers OCR for scan PDFs, reminds on empty search, and runs sequential OCR when requested', async () => {
@@ -255,13 +277,7 @@ describe('SearchTab (S2)', () => {
       pagesUnread: 2,
     })
 
-    const panel = getActivePanel(container)
-    const fileInput = panel.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
-    Object.defineProperty(fileInput, 'files', { value: [new File(['pdf'], 'scan.pdf')], configurable: true })
-    await act(async () => {
-      fileInput.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    await flush()
+    await openSearch(container, [new File(['pdf'], 'scan.pdf')])
 
     expect(mocks.readPdfPages).toHaveBeenCalledWith(expect.any(ArrayBuffer), 'scan.pdf', { ocr: false })
     expect(container.textContent).toContain('1 file scan chưa đọc')
@@ -305,13 +321,7 @@ describe('SearchTab (S2)', () => {
     }
     mocks.readDocxItems.mockResolvedValueOnce(makeTableItems(rows))
 
-    const panel = getActivePanel(container)
-    const fileInput = panel.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement
-    Object.defineProperty(fileInput, 'files', { value: [new File(['x'], 'lon.docx')], configurable: true })
-    await act(async () => {
-      fileInput.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    await flush()
+    await openSearch(container, [new File(['x'], 'lon.docx')])
 
     const searchInput = container.querySelector('input.search-input') as HTMLInputElement
     await setInputValue(searchInput, 'chung')

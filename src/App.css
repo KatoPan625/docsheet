@@ -23,8 +23,11 @@ main {
 
 .top-bar {
   display: flex;
-  flex-direction: column;
-  gap: 16px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 40px;
   margin-bottom: 16px;
 }
 
@@ -87,49 +90,56 @@ h3 {
   font-size: 14px;
 }
 
-/* Main navigation: one block per task */
-.task-nav {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+/* Jobs offered for the chosen files */
+.open-tasks {
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+  margin-bottom: 16px;
 }
 
-.task-nav button {
+.home-files {
+  max-height: 264px;
+  margin-top: 16px;
+  overflow-y: auto;
+}
+
+.home-files .period-file-item {
+  padding: 4px 0;
+}
+
+.task-heading {
+  margin: 28px 0 12px;
+}
+
+.task-list {
   display: grid;
-  grid-template-rows: auto auto 1fr;
-  justify-items: start;
-  align-items: start;
-  gap: 2px;
-  padding: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: 12px;
+}
+
+.task-list button {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  align-content: start;
+  gap: 2px 12px;
+  padding: 16px;
   border-radius: 14px;
-  background: transparent;
+  background: var(--fill);
   color: var(--text);
   text-align: left;
   white-space: normal;
 }
 
-.task-nav button:hover:not(.active) {
-  background: var(--fill);
-}
-
-.task-nav button.active,
-.task-nav button.active:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 16%, var(--bg));
-}
-
-.task-nav svg {
-  width: 24px;
-  height: 24px;
-  margin-bottom: 6px;
+.task-list svg {
+  grid-row: span 2;
+  width: 28px;
+  height: 28px;
   fill: none;
-  stroke: var(--muted);
+  stroke: var(--accent);
   stroke-width: 1.6;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-.task-nav button.active svg {
-  stroke: var(--accent);
 }
 
 .task-label {
@@ -145,96 +155,36 @@ h3 {
   line-height: 1.4;
 }
 
-.task-nav button.active .task-detail {
-  color: var(--text);
+/* Guide tables */
+.guide {
+  margin-top: 40px;
 }
 
-@media (max-width: 760px) {
-  .task-nav {
-    gap: 4px;
-  }
-
-  .task-nav button {
-    justify-items: center;
-    padding: 10px 2px;
-    text-align: center;
-  }
-
-  .task-nav svg {
-    margin-bottom: 2px;
-  }
-
-  .task-label {
-    font-size: 13px;
-    text-wrap: balance;
-  }
-
-  .task-detail {
-    display: none;
-  }
-}
-
-/* Segmented control */
-.segmented {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(var(--seg-count), minmax(0, 1fr));
-  align-items: center;
-  width: min(500px, 100%);
-  margin: 0 auto;
-  padding: 4px;
-  border-radius: 999px;
-  background: var(--fill);
-}
-
-.segmented.segmented-2 {
-  --seg-count: 2;
-  width: min(320px, 100%);
-  margin: 0 auto 24px;
-}
-
-.segmented-thumb {
-  position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 4px;
-  width: calc((100% - 8px) / var(--seg-count));
-  border-radius: 999px;
-  background: var(--seg-active);
-  transform: translateX(calc(var(--seg-index, 0) * 100%));
-  transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
-  pointer-events: none;
-}
-
-.segmented.segmented-2 .segmented-thumb {
-  width: calc((100% - 8px) / 2);
-}
-
-.segmented button {
-  position: relative;
-  z-index: 1;
-  min-width: 0;
-  min-height: 32px;
-  padding: 4px 8px;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
+.guide-table {
+  width: 100%;
+  margin: 0 0 16px;
+  border-collapse: collapse;
   font-size: 14px;
+  line-height: 1.5;
+}
+
+.guide-table th,
+.guide-table td {
+  padding: 10px 12px 10px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: none;
+  text-align: left;
+  vertical-align: top;
+}
+
+.guide-table thead th {
+  border-top: none;
+  color: var(--muted);
   font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color 150ms ease;
 }
 
-.segmented button:hover:not(:disabled) {
-  background: transparent;
-  color: var(--text);
-}
-
-.segmented button.active {
-  color: var(--text);
+.guide-table tbody th {
+  width: 36%;
   font-weight: 600;
 }
 
@@ -1674,15 +1624,6 @@ footer a:hover {
   .drop {
     min-height: 240px;
     padding: 24px 16px;
-  }
-
-  .segmented {
-    width: 100%;
-  }
-
-  .segmented button {
-    padding: 4px 2px;
-    font-size: 13px;
   }
 
   .search-expanded-row {
