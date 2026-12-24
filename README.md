@@ -15,7 +15,7 @@ Chuyển danh sách vụ án trong file Word, PDF, bản scan và ảnh chụp t
 DocSheet là trang tĩnh, không có backend và không có cơ sở dữ liệu phía máy chủ. Vercel chỉ gửi mã nguồn đã build; mọi bước đọc file chạy trên máy người dùng.
 
 ```mermaid
-flowchart LR
+flowchart TB
   files["Word, Excel, PDF, ảnh"]
   vercel["Vercel<br/>file tĩnh + CSP"]
 
