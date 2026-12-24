@@ -329,10 +329,17 @@ describe('the judge of every case', () => {
     ['cases above the first judge', [t(H, c('1'), row(A), c('2'))], ['1/', `2/${a}`]],
   ])('%s', (_, items, expected) => expect(judges(items)).toEqual(expected))
 
+  it('starts a new judge at a scanned title that is misspelt or cut by a false column line', () => {
+    const table = t(H, row(A), c('1'), ['THẤM PHÁN ĐỖ THỊ T,', '', '.Ử'], c('2'), row('THẲẮM PHÁN VÕ GIẢ'), c('3'))
+    expect(judges([{ ...table, confs: table.rows.map(() => []) }])).toEqual([`1/${a}`, '2/Đỗ Thị Tử', '3/Võ Giả'])
+  })
+
   it('fills only the blanks of an existing column and ignores text that is not a name', () => {
     const own = [...H, 'Thẩm phán phụ trách']
     const [section] = buildSections([{ kind: 't', spanRows: new Set([1]), rows: [own, [A, '', '', ''], ['1', 'x', 'y', ''], ['2', 'x', 'y', 'Võ Giả']] }])
     expect(section.tables[0]).toEqual([own, ['1', 'x', 'y', a], ['2', 'x', 'y', 'Võ Giả']])
     expect([A, 'Thẩm phán: Lê Văn Mẫu', 'THẨM PHÁN', 'Thẩm phán đã nghỉ hưu', 'Thẩm phán được phân công'].map(judgeOf)).toEqual([a, a, undefined, undefined, undefined])
+    // one wrong letter in the label of a scan
+    expect(['THẲẮM PHÁN LÊ VĂN MẪU', 'THẨM PHẢM LÊ VĂN MẪU', 'THÀNH PHẦN LÊ VĂN MẪU', 'Trần Văn Lê Mẫu'].map(judgeOf)).toEqual(['Lê Văn Mẫu', 'Lê Văn Mẫu', undefined, undefined])
   })
 })

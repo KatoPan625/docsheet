@@ -83,6 +83,16 @@ function makeOcrDoc(): DocResult {
   }
 }
 
+function makeJudgeScan(): DocResult {
+  const [section] = makeOcrDoc().sections
+  const [head, ...rows] = section.tables[0]
+  return {
+    ...makeOcrDoc(),
+    info: {},
+    sections: [{ ...section, tables: [[[...head, 'THẨM PHÁN'], ...rows.map((r, i) => [...r, i < 2 ? 'Lê Vãn Mẩu' : 'Trần Thị Thử'])]] }],
+  }
+}
+
 function getButton(root: ParentNode, text: string): HTMLButtonElement {
   const btn = Array.from(root.querySelectorAll('button')).find((b) => b.textContent?.trim() === text)
   if (!btn) throw new Error(`Không tìm thấy nút "${text}"`)
@@ -458,6 +468,34 @@ describe('X1 session persistence and X2 corrections UI', () => {
     })
     expect(localStorage.getItem(CORRECTIONS_STORAGE_KEY)).toBeNull()
     expect(container.textContent).not.toContain('Lỗi đã nhớ')
+  })
+
+  it('suggests misread judge names from the saved list, fixes all their cases after review, and undoes', async () => {
+    act(() => {
+      root.render(<App />)
+    })
+    mocks.readDocument.mockResolvedValueOnce(makeJudgeScan())
+    await selectFiles(container.querySelector('input[accept=".docx,.pdf,.xlsx"]') as HTMLInputElement, [new File(['pdf'], 'scan.pdf')])
+    await act(flushAsync)
+    expect(container.textContent).toContain('Lưu danh sách ở mục Tên thẩm phán')
+
+    const row = Array.from(container.querySelectorAll('details')).find((d) => d.querySelector('summary')?.textContent?.startsWith('Tên thẩm phán'))!
+    await setInputValue(row.querySelector('textarea') as HTMLTextAreaElement, 'Lê Văn Mẫu\nTrần Thị Thử\nghi chú')
+    expect(row.textContent).toContain('sẽ bỏ khi lưu: ghi chú')
+    await act(async () => getButton(row, 'Lưu').click())
+    expect(row.textContent).toContain('Đã lưu 2 tên')
+
+    const suggestion = () => container.querySelector('.review-suggestions')
+    expect(suggestion()?.textContent).toContain('1 tên thẩm phán có thể đọc sai')
+    expect(container.textContent).toContain('Lê Vãn Mẩu') // nothing changes before the review
+    await act(async () => getButton(suggestion()!, 'Xem').click())
+    const dialog = container.querySelector('dialog.review-dialog[open]') as HTMLDialogElement
+    await act(async () => getButton(dialog, 'Sửa 1 tên đã chọn').click())
+    expect(container.textContent).not.toContain('Lê Vãn Mẩu')
+    expect(suggestion()?.textContent).toContain('Đã sửa 2 ô')
+
+    await act(async () => getButton(suggestion()!, 'Hoàn tác').click())
+    expect(suggestion()?.textContent).toContain('1 tên thẩm phán có thể đọc sai')
   })
 
   it('X2: works inside ImageTab and hides Undo after editing another cell', async () => {

@@ -78,7 +78,7 @@ export function correctionOf(before: string, after: string): CorrectionRule | un
   return trimmed
 }
 
-function headerLengthOf(table: string[][]): number {
+export function headerLengthOf(table: string[][]): number {
   const i = table.findIndex((r) => ROW_NUM_RE.test((r[0] ?? '').trim()))
   return i < 0 ? Math.min(1, table.length) : i
 }

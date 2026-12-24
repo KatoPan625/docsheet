@@ -221,12 +221,13 @@ export function documentXmlToItems(xml: string): Item[] {
 
 /**
  * Judge name of a "THẨM PHÁN …" title, without a note such as "(12 vụ)"; undefined for any other text.
- * OCR often reads other tone marks ("THÁM PHÁN"), so the label is matched without them.
+ * OCR often reads other tone marks ("THÁM PHÁN"), so the label is matched without them, and one wrong
+ * letter is accepted ("THẲẮM PHÁN"): a missed title gives its cases to the judge above.
  */
 export function judgeOf(title: string): string | undefined {
   const text = title.normalize('NFC').replace(/\s+/g, ' ').trim()
-  const label = /^tham phan ?:? /.exec(fold(text))
-  const name = label && text.slice(label[0].length).replace(/ ?\([^)]*\)$/, '').replace(/[ .:;,-]+$/, '')
+  const label = /^(\p{L}+ \p{L}+) ?:? /u.exec(fold(text))
+  const name = label && editDistance(label[1], 'tham phan') <= 1 && text.slice(label[0].length).replace(/ ?\([^)]*\)$/, '').replace(/[ .:;,-]+$/, '')
   // every word starts with a capital: "Thẩm phán đã nghỉ hưu" is not a name
   return name && /^\p{Lu}[\p{L}.]*(?: \p{Lu}[\p{L}.]*){0,7}$/u.test(name) ? titleCase(name) : undefined
 }
@@ -238,6 +239,9 @@ const soleText = (row: string[]) => {
   const values = new Set(row.map((v) => v.trim()).filter(Boolean))
   return values.size === 1 ? [...values][0] : ''
 }
+/** Judge of a title row. In a scan a letter can pass for a column line and cut the title: "THẨM PHÁN LÊ T," | ".N MẪU". */
+const judgeOfRow = (row: string[], scan: boolean) =>
+  judgeOf(soleText(row)) ?? (scan && !numbered(row) ? judgeOf(row.map((v) => v.replace(/[^\p{L}\p{M}\s]/gu, '')).join('').trim()) : undefined)
 type TableItem = Extract<Item, { kind: 't' }>
 
 /**
@@ -245,8 +249,7 @@ type TableItem = Extract<Item, { kind: 't' }>
  * drop the title and write the name into a "THẨM PHÁN" column of every case below it, across page breaks.
  */
 function assignJudges(items: Item[]): Item[] {
-  const isJudgeRow = (r: string[]) => !!judgeOf(soleText(r))
-  if (!items.some((i) => (i.kind === 'p' ? !!judgeOf(i.text) : i.kind === 't' && i.rows.some(isJudgeRow)))) return items
+  if (!items.some((i) => (i.kind === 'p' ? !!judgeOf(i.text) : i.kind === 't' && i.rows.some((r) => judgeOfRow(r, !!i.confs))))) return items
 
   const out: Item[] = []
   let judge = ''
@@ -280,6 +283,7 @@ function assignJudges(items: Item[]): Item[] {
     }
 
     const { rows, spanRows, confs } = it
+    const isJudgeRow = (r: string[]) => !!judgeOfRow(r, !!confs)
     // Header: the lines above the first case or judge. A later page has one only if it repeats the "STT" line.
     const sameHeader = (r: string[]) => !!list?.header.length && r.join('|') === list.header[0].join('|')
     const isSection = (r: string[], i: number) => spanRows.has(i) && isSectionRow(r[0] ?? '')
@@ -313,7 +317,7 @@ function assignJudges(items: Item[]): Item[] {
     const target = table!
     for (let i = head; i < rows.length; i++) {
       const r = rows[i]
-      const name = judgeOf(soleText(r))
+      const name = judgeOfRow(r, !!confs)
       if (name) {
         judge = name
         fresh = true
@@ -500,8 +504,21 @@ export interface ReportInfo {
   unit?: string // "Đơn vị (1): …"
 }
 
-const titleCase = (s: string) =>
+export const titleCase = (s: string) =>
   s === s.toLocaleUpperCase('vi') ? s.toLocaleLowerCase('vi').replace(/(^|\s)\p{L}/gu, (c) => c.toLocaleUpperCase('vi')) : s
+
+/** Letters to insert, delete or replace to turn `a` into `b`. */
+export function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i]
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    }
+    prev = row
+  }
+  return prev[b.length]
+}
 
 /** Lower case without Vietnamese diacritics, one char per UTF-16 unit so indices map back to the original. */
 export const fold = (s: string) =>

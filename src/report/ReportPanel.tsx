@@ -8,7 +8,7 @@ import { groupFiles } from '../merge/merge'
 import { ChevronIcon, ExportButtons, MultiPick, SheetList } from '../ui'
 import type { CropSource } from './cellCrop'
 import { CellEditor, type CellEditorTarget } from './CellEditor'
-import { CorrectionDialog } from './CorrectionDialog'
+import { CorrectionDialog, JudgeDialog } from './CorrectionDialog'
 import {
   addRememberedRule,
   applyRule,
@@ -23,9 +23,12 @@ import {
   type CorrectionRule,
   type SimilarMatch,
 } from './corrections'
+import { JudgeList } from './JudgeList'
+import { applyJudgeFixes, findJudgeFixes, namesInTextFiles, parseJudgeNames, type JudgeFix } from './judgeNames'
 import { buildReport, type Issue, type SortKey, type View } from './report'
 import './review.css'
 import { TemplateEditor } from './TemplateEditor'
+import { useJudgeNames } from './useJudgeNames'
 import { useTemplate } from './useTemplate'
 
 type CellMeta = NonNullable<NonNullable<Sheet['cells']>[number][number]>
@@ -56,7 +59,7 @@ interface FlaggedCell extends CellRef {
 const ALL: View = { judges: [], caseTypes: [], years: [], sort: 'original', infoCols: true }
 const todayIso = () => new Date().toLocaleDateString('sv-SE')
 const MAX_SUGGESTIONS = 5
-const ruleKey = (r: CorrectionRule) => `${r.from}\0${r.to}`
+const ruleKey = (r: Pick<CorrectionRule, 'from' | 'to'>) => `${r.from}\0${r.to}`
 
 interface SessionRuleEntry {
   rule: CorrectionRule
@@ -188,6 +191,8 @@ export function ReportPanel({
   const [dismissedKeys, setDismissedKeys] = useState<Set<string>>(() => new Set())
   const [reviewTarget, setReviewTarget] = useState<ReviewTarget | null>(null)
   const [reviewSeq, setReviewSeq] = useState(0)
+  const [judgeReview, setJudgeReview] = useState<JudgeFix[] | null>(null)
+  const savedJudges = useJudgeNames()
   const [undoState, setUndoState] = useState<UndoState | null>(null)
   const mountedRef = useRef(true)
   const returnFocusRef = useRef<HTMLElement | null>(null)
@@ -323,6 +328,13 @@ export function ReportPanel({
     return out
   }, [onFilesChange, sessionRules, rememberedRules, dismissedKeys, files])
 
+  const judgesInFiles = useMemo(() => namesInTextFiles(files, template), [files, template])
+  const judgeFixes = useMemo(
+    () => (onFilesChange ? findJudgeFixes(files, parseJudgeNames([...savedJudges, ...judgesInFiles].join('\n')), template) : [])
+      .filter((f) => !dismissedKeys.has(ruleKey(f))),
+    [onFilesChange, files, savedJudges, judgesInFiles, template, dismissedKeys],
+  )
+
   const reviewItems = useMemo(() => {
     if (!reviewTarget) return []
     const matches = findSimilar(
@@ -358,18 +370,31 @@ export function ReportPanel({
     })
   }
 
+  const applyFiles = (nextFiles: Converted[], count: number) => {
+    onFilesChange?.(nextFiles)
+    setUnsavedEdits(true)
+    setUndoState({ count, previousFiles: files, filesSignature, wasDirty: hasUnsavedEdits })
+  }
+
+  const closeJudgeReview = () => {
+    setJudgeReview(null)
+    restoreReviewFocus()
+  }
+
+  const handleApplyJudges = (selected: JudgeFix[]) => {
+    applyFiles(applyJudgeFixes(files, selected), selected.reduce((n, f) => n + f.cells.length + f.files.length, 0))
+    // names left unticked are right as they are: do not ask again
+    judgeReview?.filter((f) => !selected.includes(f)).forEach((f) => dismissSuggestion(ruleKey(f)))
+    closeJudgeReview()
+  }
+
   const handleApplyCorrection = (selected: SimilarMatch[], remember: boolean) => {
     if (!reviewTarget) return
     if (remember) {
       setRememberedRules(saveRememberedRules(addRememberedRule(rememberedRules, reviewTarget.rule)))
     }
     if (selected.length && onFilesChange) {
-      const previousFiles = files
-      const wasDirty = hasUnsavedEdits
-      const nextFiles = applyRule(files, selected)
-      onFilesChange(nextFiles)
-      setUnsavedEdits(true)
-      setUndoState({ count: selected.length, previousFiles, filesSignature, wasDirty })
+      applyFiles(applyRule(files, selected), selected.length)
     }
     dismissSuggestion(reviewTarget.key)
     setReviewTarget(null)
@@ -457,6 +482,7 @@ export function ReportPanel({
     setUnsavedEdits(false)
     setActiveCell(null)
     setReviewTarget(null)
+    setJudgeReview(null)
     setUndoState(null)
     setSessionRules([])
     setDismissedKeys(new Set())
@@ -541,6 +567,7 @@ export function ReportPanel({
       {totalOcrPages > 0 && (
         <p className="ocr-note">
           Đã nhận dạng chữ (OCR cục bộ) {totalOcrPages} trang scan, độ tin cậy trung bình ~{avgOcrConf}%. Nên rà soát lại số thụ lý, ngày tháng và dấu tiếng Việt.
+          {!savedJudges.length && !judgesInFiles.length && ' Lưu danh sách ở mục Tên thẩm phán để được gợi ý sửa tên đọc sai.'}
         </p>
       )}
       {warnings.map((w) => (
@@ -549,7 +576,7 @@ export function ReportPanel({
         </p>
       ))}
 
-      {(activeUndo || suggestions.length > 0) && (
+      {(activeUndo || suggestions.length > 0 || judgeFixes.length > 0) && (
         <div className="review-suggestions">
           {activeUndo && (
             <div className="review-suggestion-row" role="status">
@@ -557,6 +584,25 @@ export function ReportPanel({
               <button type="button" onClick={handleUndo}>
                 Hoàn tác
               </button>
+            </div>
+          )}
+          {judgeFixes.length > 0 && (
+            <div className="review-suggestion-row">
+              <span>{judgeFixes.length} tên thẩm phán có thể đọc sai so với danh sách tên.</span>
+              <div className="session-banner-actions">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    reviewReturnFocusRef.current = e.currentTarget
+                    setJudgeReview(judgeFixes)
+                  }}
+                >
+                  Xem
+                </button>
+                <button type="button" className="link" onClick={() => judgeFixes.forEach((f) => dismissSuggestion(ruleKey(f)))}>
+                  Bỏ qua
+                </button>
+              </div>
             </div>
           )}
           {suggestions.map((s) => (
@@ -689,6 +735,7 @@ export function ReportPanel({
           </div>
         )}
         <TemplateEditor />
+        <JudgeList inFiles={judgesInFiles} />
         {rememberedRules.length > 0 && (
           <details className="settings-row">
             <summary>
@@ -757,6 +804,7 @@ export function ReportPanel({
         onApply={handleApplyCorrection}
         onClose={closeReview}
       />
+      <JudgeDialog fixes={judgeReview} onApply={handleApplyJudges} onClose={closeJudgeReview} />
     </section>
   )
 }

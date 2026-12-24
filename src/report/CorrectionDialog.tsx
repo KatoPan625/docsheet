@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CorrectionRule, SimilarMatch } from './corrections'
+import type { JudgeFix } from './judgeNames'
 
 export interface CorrectionDialogItem {
   match: SimilarMatch
@@ -113,19 +114,14 @@ function CorrectionDialogBody({
   )
 }
 
-export function CorrectionDialog({
-  rule,
-  items,
-  sessionKey,
-  onApply,
-  onClose,
-}: CorrectionDialogProps) {
+/** Modal shell shared by the review dialogs. */
+function ReviewDialog({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null)
 
   useEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
-    if (rule) {
+    if (open) {
       if (!dialog.open) {
         if (typeof dialog.showModal === 'function') dialog.showModal()
         else dialog.setAttribute('open', '')
@@ -134,7 +130,7 @@ export function CorrectionDialog({
       if (typeof dialog.close === 'function') dialog.close()
       else dialog.removeAttribute('open')
     }
-  }, [rule])
+  }, [open])
 
   return (
     <dialog
@@ -152,15 +148,84 @@ export function CorrectionDialog({
         }
       }}
     >
-      {rule && (
-        <CorrectionDialogBody
-          key={sessionKey}
-          rule={rule}
-          items={items}
-          onApply={onApply}
-          onClose={onClose}
-        />
-      )}
+      {open && children}
     </dialog>
+  )
+}
+
+export function CorrectionDialog({
+  rule,
+  items,
+  sessionKey,
+  onApply,
+  onClose,
+}: CorrectionDialogProps) {
+  return (
+    <ReviewDialog open={Boolean(rule)} onClose={onClose}>
+      {rule && <CorrectionDialogBody key={sessionKey} rule={rule} items={items} onApply={onApply} onClose={onClose} />}
+    </ReviewDialog>
+  )
+}
+
+function JudgeDialogBody({ fixes, onApply, onClose }: { fixes: JudgeFix[]; onApply: (selected: JudgeFix[]) => void; onClose: () => void }) {
+  const [selected, setSelected] = useState(() => fixes.map((f) => f.marksOnly))
+  const chosen = fixes.filter((_, i) => selected[i])
+  return (
+    <div className="cell-dialog-body">
+      <header className="cell-dialog-head">
+        <h3 id="review-dialog-title">Tên thẩm phán có thể đọc sai</h3>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Đóng hộp duyệt tên">
+          <CloseIcon />
+        </button>
+      </header>
+      <p className="muted">So với bản gốc trước khi sửa. Bỏ chọn nếu đó là một người khác chưa có trong danh sách tên.</p>
+      <div className="scroll">
+        <table>
+          <tbody>
+            <tr className="head">
+              <td />
+              <td>Đọc được</td>
+              <td>Sửa thành</td>
+              <td>Khác nhau</td>
+              <td>Số hồ sơ</td>
+            </tr>
+            {fixes.map((f, i) => (
+              <tr key={f.from}>
+                <td>
+                  <input
+                    type="checkbox"
+                    checked={selected[i]}
+                    aria-label={`Sửa ${f.from} thành ${f.to}`}
+                    onChange={(e) => setSelected((prev) => prev.with(i, e.target.checked))}
+                  />
+                </td>
+                <td className="review-diff-before">{f.from}</td>
+                <td className="review-diff-after">{f.to}</td>
+                <td>{f.marksOnly ? 'Dấu' : 'Một chữ cái'}</td>
+                <td>{f.cells.length || 'Tên đầu báo cáo'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="cell-dialog-actions">
+        <button type="button" className="link" onClick={onClose}>
+          Hủy
+        </button>
+        <div className="cell-dialog-btns">
+          <button type="button" disabled={!chosen.length} onClick={() => onApply(chosen)}>
+            Sửa {chosen.length} tên đã chọn
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function JudgeDialog({ fixes, onApply, onClose }: { fixes: JudgeFix[] | null; onApply: (selected: JudgeFix[]) => void; onClose: () => void }) {
+  return (
+    <ReviewDialog open={Boolean(fixes)} onClose={onClose}>
+      {fixes && <JudgeDialogBody fixes={fixes} onApply={onApply} onClose={onClose} />}
+    </ReviewDialog>
   )
 }

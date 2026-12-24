@@ -16,6 +16,7 @@ Trên trang web, file được xử lý ngay trong trình duyệt, không tải 
 | Chuyển sang Excel | Kiểm tra dữ liệu | Mở mục **Kiểm tra dữ liệu** | Danh sách ô thiếu số thụ lý, ngày sai, trùng số, OCR kém chắc chắn |
 | Chuyển sang Excel; Đọc ảnh chụp | Sửa ô kèm ảnh gốc | Bấm vào một ô hoặc một dòng lỗi, sửa, bấm **Lưu và xem ô tiếp** | Báo cáo và thống kê tính lại ngay |
 | Chuyển sang Excel; Đọc ảnh chụp | Sửa hàng loạt lỗi đọc giống nhau | Sửa một ô, bấm **Xem** ở dòng "Còn … ô có …", chọn các ô cần sửa | Các ô đã chọn được sửa cùng lúc, có **Hoàn tác** |
+| Chuyển sang Excel; Đọc ảnh chụp | Gợi ý sửa tên thẩm phán đọc sai | Lưu danh sách ở mục **Tên thẩm phán**, bấm **Xem** ở dòng báo tên có thể đọc sai, chọn tên cần sửa | Mọi hồ sơ của tên đó được sửa cùng lúc, có **Hoàn tác** |
 | Chuyển sang Excel | Lưu phiên làm việc | Đánh dấu **Lưu phiên trên máy này**; lần sau bấm **Mở lại** | File và phần đã sửa còn nguyên trong 7 ngày |
 | Chuyển sang Excel | Chuyển Word, PDF sang Markdown | Bấm **Tải Markdown** ở file cần chuyển | `.md` có tiêu đề, đoạn văn và bảng |
 | Chuyển sang Excel | Chuyển PDF sang Word | Thả file `.pdf` (kể cả bản scan), bấm **PDF sang Word** | `.docx` sửa được, có đoạn văn và bảng thật |
@@ -45,6 +46,8 @@ Trên trang web, file được xử lý ngay trong trình duyệt, không tải 
 4. Hết ô cần xem thì bấm **Tải Excel**.
 
 Khi bạn sửa một lỗi đọc sai mà còn ô khác giống vậy, trang sẽ đề nghị sửa cùng lúc. Trang không tự sửa: ô nào giống hệt được chọn sẵn, ô còn lại bạn tự chọn. Chữ có số như số thụ lý, ngày tháng không bao giờ được đề nghị. Đánh dấu **Nhớ lỗi này cho lần sau** nếu muốn dùng lại; xem và xóa ở mục **Lỗi đã nhớ**.
+
+Với tên thẩm phán, hãy lưu danh sách tên một lần ở mục **Tên thẩm phán** (mỗi dòng một tên). Có sẵn file Word hoặc Excel đúng tên thì mở file đó, bấm **Thêm … tên từ file đang mở** rồi **Lưu**. Sau đó, tên trong bản scan chỉ lệch dấu hoặc lệch một chữ cái so với danh sách sẽ được gợi ý sửa. Tên lệch dấu được chọn sẵn, tên lệch chữ cái thì bạn tự chọn. Hãy so với bản gốc: hai người khác nhau có thể chỉ khác dấu, như Hùng và Hưng. Danh sách chỉ lưu trong trình duyệt của máy đó.
 
 Nếu không bật lưu phiên, các sửa đổi chỉ nằm trên trang đang mở. Khi đóng tab mà chưa tải báo cáo, trình duyệt sẽ hỏi lại; vẫn đóng thì mất phần đã sửa.
 
