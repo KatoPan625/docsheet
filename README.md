@@ -4,11 +4,13 @@ Chuyển danh sách vụ án trong file Word, PDF, bản scan và ảnh chụp t
 
 [![React 19 + TypeScript 7](https://img.shields.io/badge/React_19-TypeScript_7-3178c6?style=flat)](package.json)
 [![Website](https://img.shields.io/website?url=https%3A%2F%2Fdocsheet-vn.vercel.app&style=flat&label=website)](https://docsheet-vn.vercel.app)
-![License: TODO](https://img.shields.io/badge/license-TODO-lightgrey?style=flat)
+[![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey?style=flat)](LICENSE)
 
 [Mở DocSheet](https://docsheet-vn.vercel.app) · [Hướng dẫn sử dụng](HUONG-DAN.md) · [Chính sách bảo mật](https://docsheet-vn.vercel.app/privacy.html)
 
-`[TODO: thêm ảnh chụp hoặc GIF 10 giây tại docs/demo.gif, chỉ dùng file mẫu bịa]`
+![Hai file Word mẫu được gộp thành các sheet Hình sự, Dân sự, Hành chính và Thống kê, có nút tải Excel](docs/demo.png)
+
+Ảnh chụp với hai file mẫu bịa trong `samples/generated/`.
 
 ## Kiến trúc
 
@@ -216,6 +218,4 @@ Giới hạn đã biết:
 - Trang không đọc `.doc`, `.xls`, `.heic` và PDF có mật khẩu. File `.doc` chuyển trước bằng `tools\Doc sang Docx.cmd`.
 - Khi mất mạng, bản production vẫn mở được sau lần truy cập đầu. OCR ngoại tuyến cần đã chạy OCR ít nhất một lần khi có mạng; Google Sheet luôn cần mạng.
 
-Lộ trình: `[TODO: ghi các mốc tiếp theo, nếu có]`
-
-Giấy phép: `[TODO: chọn giấy phép và thêm file LICENSE]`. Khi chưa có giấy phép, mã nguồn được giữ mọi quyền theo mặc định.
+Giấy phép: [MIT](LICENSE).
