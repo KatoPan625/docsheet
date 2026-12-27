@@ -100,12 +100,15 @@ export function ExportButtons({
   primary = true,
   afterExcel,
   onExported,
+  beforeExport,
 }: {
   title: string
   sheets: Sheet[]
   primary?: boolean
   afterExcel?: ReactNode
   onExported?: () => void
+  /** false: something has to be looked at first */
+  beforeExport?: () => boolean
 }) {
   const [busy, setBusy] = useState(false)
   const [pushed, setPushed] = useState<{ url: string; sheets: Sheet[]; partial?: boolean } | null>(null)
@@ -119,6 +122,7 @@ export function ExportButtons({
     if (latest.current === sheets) onExported?.()
   }
   const downloadXlsx = async () => {
+    if (beforeExport?.() === false) return
     setErr('')
     try {
       download(await sheetsToXlsx(sheets), title + '.xlsx')
@@ -128,6 +132,7 @@ export function ExportButtons({
     }
   }
   const push = async () => {
+    if (beforeExport?.() === false) return
     setBusy(true)
     setErr('')
     try {

@@ -80,7 +80,7 @@ Khi bạn sửa một lỗi đọc sai mà còn ô khác giống vậy, trang s�
 
 Với tên thẩm phán, hãy lưu danh sách tên một lần ở mục **Tên thẩm phán** (mỗi dòng một tên). Có sẵn file Word hoặc Excel đúng tên thì mở file đó, bấm **Thêm … tên từ file đang mở** rồi **Lưu**. Sau đó, tên trong bản scan chỉ lệch dấu hoặc lệch một chữ cái so với danh sách sẽ được gợi ý sửa. Tên lệch dấu được chọn sẵn, tên lệch chữ cái thì bạn tự chọn. Hãy so với bản gốc: hai người khác nhau có thể chỉ khác dấu, như Hùng và Hưng. Danh sách chỉ lưu trong trình duyệt của máy đó.
 
-Họ phổ biến bị đọc sai dấu trong cột tên người được gợi ý sửa mà không cần lưu gì trước. Trang chỉ sửa phần họ: tên đệm và tên vẫn phải tự soát, nên ô kém chắc chắn vẫn nằm trong **Kiểm tra dữ liệu**.
+Họ phổ biến bị đọc sai dấu trong cột tên người được gợi ý sửa mà không cần lưu gì trước. Nếu bạn bấm xuất khi chưa xem, trang mở danh sách này trước: duyệt hoặc bấm **Hủy**, rồi bấm xuất lại. Trang chỉ sửa phần họ: tên đệm và tên vẫn phải tự soát, nên ô kém chắc chắn vẫn nằm trong **Kiểm tra dữ liệu**.
 
 Với tên đương sự, nếu có file Word hoặc Excel cũ của các hồ sơ đó, bấm **Đối chiếu với file cũ**. Hồ sơ được khớp theo số và ngày thụ lý. Chỗ chỉ khác dấu được chọn sẵn, chỗ khác cả chữ cái thì bạn tự chọn. Hãy so với bản gốc vì file cũ cũng có thể gõ sai. Hồ sơ mới, không có trong file cũ, vẫn phải tự soát.
 

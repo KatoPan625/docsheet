@@ -235,11 +235,13 @@ interface ReferenceDialogProps {
   fixes: ReferenceFix[]
   /** the surnames were found without an earlier file */
   surnames?: boolean
+  /** an export waits for this review */
+  exportHeld?: boolean
   onApply: (selected: ReferenceFix[]) => void
   onClose: () => void
 }
 
-function ReferenceDialogBody({ fixes, surnames, onApply, onClose }: ReferenceDialogProps) {
+function ReferenceDialogBody({ fixes, surnames, exportHeld, onApply, onClose }: ReferenceDialogProps) {
   const [selected, setSelected] = useState<boolean[]>(() => fixes.map((f) => f.marksOnly))
   const chosen = fixes.filter((_, i) => selected[i])
 
@@ -251,6 +253,7 @@ function ReferenceDialogBody({ fixes, surnames, onApply, onClose }: ReferenceDia
           <CloseIcon />
         </button>
       </header>
+      {exportHeld && <p className="warn">Chưa xuất file. Duyệt các họ dưới đây hoặc bấm Hủy, rồi bấm xuất lại.</p>}
       <p className="muted">
         {surnames
           ? 'So với bản gốc trước khi sửa. Chỉ sửa họ: phần tên còn lại vẫn cần tự soát.'

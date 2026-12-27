@@ -510,6 +510,28 @@ describe('X1 session persistence and X2 corrections UI', () => {
     expect(suggestion()?.textContent).toContain('1 tên thẩm phán có thể đọc sai')
   })
 
+  it('stops the first export at misread surnames, then lets the next one through', async () => {
+    act(() => {
+      root.render(<App />)
+    })
+    const doc = makeJudgeScan()
+    doc.sections[0].tables[0].forEach((r) => r[r.length - 1] === 'Trần Thị Thử' && (r[r.length - 1] = 'Tràn Thị Thử'))
+    mocks.readDocument.mockResolvedValueOnce(doc)
+    await openConvert(container, [new File(['pdf'], 'scan.pdf')])
+    await act(flushAsync)
+    const dialog = () => container.querySelector('dialog.review-dialog[open]')
+    await act(async () => getButton(container, 'Tải Excel').click())
+    expect(dialog()?.textContent).toContain('Chưa xuất file')
+    expect(mocks.download).not.toHaveBeenCalled()
+    await act(async () => getButton(dialog()!, 'Hủy').click())
+    expect(container.textContent).toContain('Tràn Thị Thử') // nothing changed without a yes
+    await act(async () => {
+      getButton(container, 'Tải Excel').click()
+      await vi.waitFor(() => expect(mocks.download).toHaveBeenCalledTimes(1))
+    })
+    expect(dialog()).toBeNull()
+  })
+
   it('compares a scan with an earlier file, changes only what is ticked, and undoes', async () => {
     act(() => {
       root.render(<App />)

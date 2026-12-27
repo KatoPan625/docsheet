@@ -196,6 +196,8 @@ export function ReportPanel({
   const [reviewSeq, setReviewSeq] = useState(0)
   const [judgeReview, setJudgeReview] = useState<JudgeFix[] | null>(null)
   const [surnameReview, setSurnameReview] = useState<ReferenceFix[] | null>(null)
+  const [exportHeld, setExportHeld] = useState(false)
+  const heldForRef = useRef('')
   const savedJudges = useJudgeNames()
   const [undoState, setUndoState] = useState<UndoState | null>(null)
   const mountedRef = useRef(true)
@@ -401,8 +403,19 @@ export function ReportPanel({
     closeJudgeReview()
   }
 
+  /** The first export of these files stops at surnames nobody has looked at; the next one goes through. */
+  const beforeExport = () => {
+    if (!surnameFixes.length || heldForRef.current === filesSignature) return true
+    heldForRef.current = filesSignature
+    reviewReturnFocusRef.current = document.activeElement as HTMLElement | null
+    setExportHeld(true)
+    setSurnameReview(surnameFixes)
+    return false
+  }
+
   const closeSurnameReview = () => {
     setSurnameReview(null)
+    setExportHeld(false)
     restoreReviewFocus()
   }
 
@@ -515,7 +528,7 @@ export function ReportPanel({
   }
 
   const downloadWordReport = async () => {
-    if (docxBusy) return
+    if (docxBusy || !beforeExport()) return
     setDocxBusy(true)
     setDocxErr('')
     try {
@@ -585,6 +598,7 @@ export function ReportPanel({
               </span>
             }
             onExported={() => setUnsavedEdits(false)}
+            beforeExport={beforeExport}
           />
           {extraActions}
           <button type="button" className="link danger" onClick={handleClear}>
@@ -647,6 +661,7 @@ export function ReportPanel({
                   type="button"
                   onClick={(e) => {
                     reviewReturnFocusRef.current = e.currentTarget
+                    heldForRef.current = filesSignature
                     setSurnameReview(surnameFixes)
                   }}
                 >
@@ -902,7 +917,7 @@ export function ReportPanel({
         onClose={closeReview}
       />
       <JudgeDialog fixes={judgeReview} onApply={handleApplyJudges} onClose={closeJudgeReview} />
-      {surnameReview && <ReferenceDialog surnames fixes={surnameReview} onApply={handleApplySurnames} onClose={closeSurnameReview} />}
+      {surnameReview && <ReferenceDialog surnames exportHeld={exportHeld} fixes={surnameReview} onApply={handleApplySurnames} onClose={closeSurnameReview} />}
     </section>
   )
 }

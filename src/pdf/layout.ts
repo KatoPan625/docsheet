@@ -243,6 +243,9 @@ function joinWrappedPair(prevText: string, prevTrailingSpace: boolean, curText: 
   // a year that a narrow cell cuts: "10/10/202" + "6", but not "12/3/20" + "26/4/21"
   const year = /\d\/\d{1,2}\/(\d{1,3})$/.exec(prevText)
   if (year && /^(?:19|20)\d\d$/.test(year[1] + (/^\d+(?![\d/])/.exec(curText)?.[0] ?? ''))) return prevText + curText
+  // an amount that a narrow cell cuts: "120.000.00" + "0"
+  const group = /(?<![\d.,])\d{1,3}(?:\.\d{3})+\.(\d{1,2})$/.exec(prevText)
+  if (group && !prevTrailingSpace && /^\d{1,2}$/.test(curText) && group[1].length + curText.length === 3) return prevText + curText
   if (!prevTrailingSpace) {
     if (/\S[/-]$/.test(prevText)) return prevText + curText
     if (
