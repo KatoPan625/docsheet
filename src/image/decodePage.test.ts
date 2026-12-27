@@ -31,7 +31,7 @@ it('preserves original bitmap ownership on a miss and caches null per file', asy
   expect(bitmap.close).toHaveBeenCalledOnce()
   expect(await decodePage(files[0], undefined, { ocr: true })).toBe(bitmap)
   expect(await decodePage(files[1], null)).toBe(bitmap)
-  expect(ctx.getImageData).toHaveBeenCalledOnce()
+  expect(ctx.getImageData).toHaveBeenCalledTimes(2) // to find the page, then to see whether it is a photo
   expect(bitmap.close).toHaveBeenCalledOnce()
 })
 
@@ -45,8 +45,11 @@ it('uses saved corners for the requested cell page and preserves source colours'
   expect([image.width, image.height, image.data[0]]).toEqual([160, 60, 145])
   expect(ctx.drawImage.mock.calls.at(-1)?.[0]).toBe(page)
   expect(bitmap.close).toHaveBeenCalledOnce()
-  expect(page.close).toHaveBeenCalledOnce()
   expect([canvas.width, canvas.height]).toEqual([0, 0])
+  // the next cell of the same page does not straighten the photo again
+  const decoded = create.mock.calls.length
+  await cropCellBoxes({ kind: 'images', files, corners: [null, quad] }, [{ page: 1, x: 40, y: 30, w: 20, h: 20 }])
+  expect(create).toHaveBeenCalledTimes(decoded)
 })
 
 it('releases the original and canvas if pixel access fails', async () => {

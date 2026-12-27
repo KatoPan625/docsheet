@@ -1,24 +1,26 @@
 import { decodeImage } from './decodeImage'
 import { evenLight, findPage, warpPage, type Quad } from './photo'
+import { cleanPhoto } from './straighten'
 
 const detected = new WeakMap<File, Quad | null>()
 
-function pixels(bitmap: ImageBitmap) {
+function pixels(bitmap: ImageBitmap, maxSide = Infinity) {
   const canvas = document.createElement('canvas')
   try {
-    canvas.width = bitmap.width
-    canvas.height = bitmap.height
+    const k = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height))
+    canvas.width = Math.round(bitmap.width * k)
+    canvas.height = Math.round(bitmap.height * k)
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
-    ctx.drawImage(bitmap, 0, 0)
-    return ctx.getImageData(0, 0, canvas.width, canvas.height).data
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    return ctx.getImageData(0, 0, canvas.width, canvas.height)
   } finally {
     canvas.width = canvas.height = 0
   }
 }
 
-function detect(file: File, bitmap: ImageBitmap, data: Uint8ClampedArray | null) {
-  const quad = data && findPage(data, bitmap.width, bitmap.height)
+function detect(file: File, bitmap: ImageBitmap, image: ImageData | null) {
+  const quad = image && findPage(image.data, bitmap.width, bitmap.height)
   detected.set(file, quad)
   return quad
 }
@@ -43,15 +45,19 @@ export async function decodePage(
   let original = false
   try {
     const known = corners === undefined ? detected.get(file) : corners
-    const data = known === null ? null : pixels(bitmap)
-    const quad = known === undefined ? detect(file, bitmap, data) : known
+    const image = known === null ? null : pixels(bitmap)
+    const quad = known === undefined ? detect(file, bitmap, image) : known
     opts?.onCorners?.(quad)
     if (!quad) {
+      // OCR reads at 3300 px at most, and a phone runs out of memory on more
+      const raw = opts?.ocr ? pixels(bitmap, 3300) : null
+      const clean = raw && cleanPhoto(raw.data, raw.width, raw.height)
+      if (clean) return await createImageBitmap(new ImageData(clean.data, clean.width, clean.height))
       original = true
       return bitmap
     }
-    if (!data) throw new Error('Không thể đọc ảnh để nắn trang')
-    const page = warpPage(data, bitmap.width, bitmap.height, quad)
+    if (!image) throw new Error('Không thể đọc ảnh để nắn trang')
+    const page = warpPage(image.data, bitmap.width, bitmap.height, quad)
     const { width, height } = page
     const result = opts?.ocr ? evenLight(page.data, width, height) : page.data
     if (opts?.ocr) {

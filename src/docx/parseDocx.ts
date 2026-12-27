@@ -424,7 +424,7 @@ export function buildSections(source: Item[]): Section[] {
       if (!prev || listTitle || restarts || t[0].join('|') !== prev[0].join('|')) open(listTitle || (lastPara.length <= 120 ? lastPara : ''))
     } else if (!current) {
       if (hasHeadings || (!isListHeader(t[0]) && !t.some(numbered) && isLayoutTable(t))) return // letterhead (cơ quan / quốc hiệu)
-      open(lastPara.length <= 120 ? lastPara : '')
+      open(listTitle || (lastPara.length <= 120 ? lastPara : ''))
     }
     current!.tables.push(t.slice())
     if (c) tableConfs(current!, current!.tables.length - 1).push(...c)

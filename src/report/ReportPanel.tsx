@@ -580,6 +580,11 @@ export function ReportPanel({
           {!savedJudges.length && !judgesInFiles.length && ' Lưu danh sách ở mục Tên thẩm phán để được gợi ý sửa tên đọc sai.'}
         </p>
       )}
+      {ocrFiles.filter((f) => f.ocr!.avgConfidence < 55).map((f) => (
+        <p key={f.name} className="error">
+          {f.name}: chữ đọc rất kém ({f.ocr!.avgConfidence}%), đừng dùng kết quả này. Ảnh hoặc trang có thể bị ngược, xoay ngang hay quá mờ: xoay lại cho đúng chiều hoặc chụp lại rồi thả vào lần nữa.
+        </p>
+      ))}
       {warnings.map((w) => (
         <p key={w} className="error">
           {w}

@@ -366,6 +366,17 @@ it('keeps every numbered list above the first heading, each in its own section',
   expect(sheetNames(sections.map((s) => s.title))).toEqual(['1. CƠ CẤU TỔ CHỨC', '2. NGƯỜI GIỮ CHỨC VỤ', '3. NGƯỜI KHÁC', '4. Danh sách khác', '5. MỘT NGƯỜI', '6. KHÔNG CÓ DÒNG TIÊU ĐỀ', '7. Các bước', '8. Thông tin thêm'])
 })
 
+it('names a scanned list by its title, not by the note under the title', () => {
+  const cell = { conf: 90, src: [] }
+  const rows = [['STT', 'Họ và tên', 'Chức vụ'], ['1', 'Nguyễn Văn Mẫu', 'Thư ký'], ['2', 'Trần Thị Mẫu', 'Thư ký']]
+  const [section] = buildSections([
+    { kind: 'p', text: 'B. NGƯỜI KHÔNG GIỮ CHỨC VỤ' },
+    { kind: 'p', text: 'Mỗi người ghi một dòng, đơn vị thêm dòng theo số lượng thực tế.' },
+    { kind: 't', rows, spanRows: new Set(), confs: rows.map((r) => r.map(() => cell)) },
+  ])
+  expect(section.title).toBe('B. NGƯỜI KHÔNG GIỮ CHỨC VỤ')
+})
+
 it('keeps a scanned list in one piece when the title of each page is misread in another way', () => {
   const page = (title: string, stt: string) => [
     { kind: 'p' as const, text: title },

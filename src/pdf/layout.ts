@@ -944,7 +944,8 @@ export function repairRowNumbers(tables: Pick<TableCandidate, 'rows' | 'confs' |
       }
       if (header) other = false
       if (other) continue
-      if (header || !ocr || row.slice(1).filter((v) => v.trim()).length < 2) close(header)
+      // below a judge's name the numbers carry on, or start again
+      if (header || !ocr || row.slice(1).filter((v) => v.trim()).length < 2) close(header || ocr)
       else list.push(row)
     }
   }

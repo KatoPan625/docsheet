@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parsePdfLayout, type HLine, type PageLayout, type TextBox, type VLine } from './layout'
+import { parsePdfLayout, repairRowNumbers, type HLine, type PageLayout, type TextBox, type VLine } from './layout'
 
 function makeGrid(xs: number[], ys: number[]): { hLines: HLine[]; vLines: VLine[] } {
   const x0 = xs[0]
@@ -410,6 +410,13 @@ describe('parsePdfLayout', () => {
 
 describe('parsePdfLayout on OCR pages', () => {
   const ocr = (str: string, x: number, y: number, conf = 90): TextBox => ({ ...box(str, x, y), conf })
+
+  it('restores misread row numbers right below a judge name', () => {
+    const c = { conf: 90, src: [] }
+    const rows = [['STT', 'Số', 'Loại'], ['Thẩm phán A', '', ''], ['l', '11/2026', 'DS'], ['2', '12/2026', 'DS'], ['Thẩm phán B', '', ''], ['s', '13/2026', 'DS'], ['4', '14/2026', 'DS'], ['5', '15/2026', 'DS']]
+    repairRowNumbers([{ rows, confs: rows.map((r) => r.map(() => c)), headerCount: 1 }])
+    expect(rows.map((r) => r[0])).toEqual(['STT', 'Thẩm phán A', 'l', '2', 'Thẩm phán B', '3', '4', '5'])
+  })
 
   it('finds numbered headings without bold or dot, skips specks and joins a table whose header OCR reads differently', () => {
     const g1 = makeGrid([50, 150, 300], [100, 125, 150])

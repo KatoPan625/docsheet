@@ -143,6 +143,16 @@ async function cropFromPdf(
   }
 }
 
+/** The page shown last: straightening a photo takes a second, and cells are reviewed one after another. */
+let shown: { file: File; corners: Quad | null | undefined; bitmap: ImageBitmap } | undefined
+
+async function pageOf(file: File, corners: Quad | null | undefined): Promise<ImageBitmap> {
+  if (shown?.file === file && shown.corners === corners) return shown.bitmap
+  const bitmap = await decodePage(file, corners, { ocr: !corners })
+  shown = { file, corners, bitmap } // the old one is left to the garbage collector: another crop may still use it
+  return bitmap
+}
+
 async function cropFromImages(
   { files, corners }: Extract<CropSource, { kind: 'images' }>,
   boxes: CellOcr['src'],
@@ -153,7 +163,7 @@ async function cropFromImages(
     if (signal?.aborted) return []
     const file = files[box.page]
     if (!file) continue
-    const bitmap = await decodePage(file, corners?.[box.page])
+    const bitmap = await pageOf(file, corners?.[box.page])
     let cropCanvas: HTMLCanvasElement | undefined
     try {
       if (signal?.aborted) return []
@@ -178,7 +188,6 @@ async function cropFromImages(
       )
       out.push(cropCanvas.toDataURL('image/png'))
     } finally {
-      bitmap.close()
       if (cropCanvas) cropCanvas.width = cropCanvas.height = 0
     }
   }

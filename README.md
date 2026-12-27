@@ -214,7 +214,7 @@ npm run build
 
 Giới hạn đã biết:
 
-- Bản scan và ảnh chỉ tách được bảng có kẻ khung. OCR đọc kém với chữ viết tay, ảnh mờ hoặc nghiêng nhiều, nên cần rà lại trước khi dùng.
+- Bản scan và ảnh tách được bảng có kẻ khung, và danh sách đánh số không kẻ khung nếu ảnh thẳng. OCR đọc kém với chữ viết tay, ảnh mờ hoặc nghiêng nhiều, nên cần rà lại trước khi dùng.
 - Trang không đọc `.doc`, `.xls`, `.heic` và PDF có mật khẩu. File `.doc` chuyển trước bằng `tools\Doc sang Docx.cmd`.
 - Khi mất mạng, bản production vẫn mở được sau lần truy cập đầu. OCR ngoại tuyến cần đã chạy OCR ít nhất một lần khi có mạng; Google Sheet luôn cần mạng.
 

@@ -57,7 +57,7 @@ Cột đầu là tên việc cần bấm sau khi thả file.
 | Đọc ảnh chụp | Gộp ảnh thành PDF | Thả ảnh, sắp thứ tự bằng nút mũi tên, bấm **Tải PDF** | Một PDF khổ A4, mỗi ảnh một trang |
 | Đọc ảnh chụp | Đọc chữ trong ảnh | Thả ảnh, bấm **Đọc chữ**, sửa nếu cần, bấm **Tải Markdown** hoặc **Chép** | Một file `.md` theo thứ tự ảnh |
 | Đọc ảnh chụp | Lấy bảng trong ảnh | Thả ảnh các trang theo thứ tự, bấm **Lấy bảng ra Excel** | Báo cáo như việc Chuyển sang Excel; bảng tràn trang được nối lại |
-| Đọc ảnh chụp | Nắn thẳng ảnh chụp giấy tờ | Tự chạy khi thêm ảnh; bấm **Chỉnh góc** nếu máy cắt sai | Giấy được cắt khỏi nền, nắn thẳng, khử bóng trước khi đọc |
+| Đọc ảnh chụp | Nắn thẳng ảnh chụp giấy tờ | Tự chạy khi thêm ảnh; bấm **Chỉnh góc** nếu máy cắt sai | Giấy được cắt khỏi nền, nắn thẳng, khử bóng trước khi đọc. Không thấy mép giấy (ảnh chụp màn hình máy tính, giấy phủ kín khung) thì nắn theo khung bảng và khử vân sọc |
 | Tách, gộp, xoay trang | Tách, gộp, xoay, xóa trang | Thả một hay nhiều PDF, sắp xếp trang, bấm **Tải PDF** hoặc **Tách trang đã chọn** | PDF mới, file gốc không đổi |
 | Chỉnh định dạng Word | Chỉnh file Word theo Nghị định 30/2020/NĐ-CP | Thả một hoặc nhiều file `.docx`, xem lại bản đã chỉnh, bấm **Tải Word** hoặc **Tải tất cả (.zip)** | File mới có đuôi tên `(đã chỉnh)`; câu chữ và số liệu giữ nguyên |
 | Chuyển sang PDF | Chuyển Word, Excel sang PDF trên web | Thả một file `.docx` hoặc `.xlsx`, bấm **Lưu thành PDF** | Lưu PDF trong hộp thoại in. Với Excel, có thể chọn **Tải Word** |
@@ -99,7 +99,9 @@ File scan chưa được đọc ngay vì chậm: bấm **Đọc bản scan (ch�
 
 1. Thả ảnh, bấm **Đọc ảnh chụp**. Dòng dưới tên ảnh cho biết **Đã nắn thẳng** hay **Giữ nguyên ảnh**, và ảnh nhỏ bên trái là kết quả sau khi cắt. Ảnh hỏng được ghi rõ **Không đọc được ảnh này**: **Đọc chữ** và **Tải PDF** bỏ qua ảnh đó, còn **Lấy bảng ra Excel** yêu cầu chụp lại hoặc bỏ ảnh đó trước, để không nối nhầm hồ sơ của hai trang.
 2. Nếu cắt sai hoặc máy không tìm thấy tờ giấy, bấm **Chỉnh góc**, kéo bốn điểm vào bốn góc giấy rồi bấm **Xong**. Bấm **Dùng cả ảnh** nếu không muốn cắt.
-3. Bấm **Đọc chữ**, **Lấy bảng ra Excel** hoặc **Tải PDF**. Cả ba đều dùng ảnh đã nắn.
+3. Bấm **Đọc chữ**, **Lấy bảng ra Excel** hoặc **Tải PDF**. Cả ba đều dùng ảnh đã nắn. Ảnh ghi **Giữ nguyên ảnh** vẫn được nắn theo khung bảng khi đọc chữ và lấy bảng, chỉ file PDF giữ ảnh gốc.
+
+Bảng đang hiện trên màn hình thì nên **chụp màn hình** (trên máy tính bấm Windows + Shift + S) thay vì dùng điện thoại chụp lại màn hình: ảnh chụp lại có vân sọc, chữ nhỏ dễ đọc sai dấu. Còn file Word, Excel gốc thì thả thẳng file đó là chính xác nhất.
 
 Nên chụp cho thấy đủ bốn mép giấy trên nền khác màu giấy, giữ chắc tay và đủ sáng. Ảnh nhòe thì nên chụp lại, vì nắn thẳng không làm rõ được chữ nhòe.
 
@@ -175,7 +177,8 @@ Khi có bản mới, hãy đóng hết các tab DocSheet rồi mở lại.
 ## Giới hạn
 
 - Không đọc được `.doc` cũ (chuyển sang `.docx` trước), `.heic` (đổi sang JPG) và PDF có mật khẩu.
-- Bảng trong ảnh và bản scan phải có đường kẻ khung mới chuyển sang Excel được.
+- Bảng trong ảnh và bản scan nên có đường kẻ khung. Danh sách không kẻ khung chỉ đọc được khi ảnh thẳng, cột đầu là số thứ tự và chữ trong mỗi dòng canh lên trên.
+- Ảnh phải đúng chiều: ảnh bị ngược hoặc xoay ngang đọc ra chữ sai, trang sẽ báo đỏ khi chữ đọc rất kém.
 - File Word chuyển từ PDF giữ chữ, bảng và bố cục chính; hình ảnh, con dấu, chữ ký, màu và phông gốc không được giữ. Bản scan phải soát lại chữ.
 - Chữ viết tay, ảnh mờ, bản scan nhiều đốm đọc kém.
 - Chữ ký số, mục lục và biểu mẫu của PDF gốc có thể mất sau khi tách hoặc gộp. Thêm lớp chữ cho PDF scan cũng làm chữ ký số không còn hợp lệ.

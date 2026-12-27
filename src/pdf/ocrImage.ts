@@ -410,8 +410,8 @@ export function enhanceGrayForOcr(gray: Uint8Array, width?: number, height?: num
 const OCR_FIXES: [RegExp, string][] = [
   [/SIT|STI|5TT/gu, 'STT'],
   [/KV[Il](\d+)/gu, 'KV1$1'],
-  [/Thâm\s+phán/gu, 'Thẩm phán'],
-  [/TH[ÂẢ]M\s+PHÁN/gu, 'THẨM PHÁN'],
+  [/Th[âầẳấ]m\s+phán/gu, 'Thẩm phán'],
+  [/TH[ÂẢẦẲẤ]M\s+PHÁN/gu, 'THẨM PHÁN'],
   [/th[ẳầâ]\s*m\s+định/gu, 'thẩm định'],
   [/Th[ẳầâ]\s*m\s+định/gu, 'Thẩm định'],
   [/TÓ\s+CHỨC/gu, 'TỔ CHỨC'],
@@ -451,28 +451,34 @@ export function detectGridLines(
     end: number
   }
 
+  // Text can stand in a line too: the same letter in every row of a tight list ("Nguyễn"), or a number as wide as its
+  // cell. It has far more gaps than a border.
+  const isBorder = (start: number, end: number, ink: number, min: number) => end - start + 1 >= min && ink >= (end - start + 1) * 0.75
   const rawH: Seg[] = []
   for (let y = yMin; y < yMax; y++) {
     const rowOff = y * width
     let runStart = -1
     let runEnd = -1
     let gap = 0
+    let ink = 0
     for (let x = xMin; x < xMax; x++) {
       if (binary[rowOff + x]) {
         if (runStart < 0) runStart = x
         runEnd = x
         gap = 0
+        ink++
       } else if (runStart >= 0) {
         gap++
         if (gap > gapTol) {
-          if (runEnd - runStart + 1 >= minH) rawH.push({ pos: y, start: runStart, end: runEnd })
+          if (isBorder(runStart, runEnd, ink, minH)) rawH.push({ pos: y, start: runStart, end: runEnd })
           runStart = -1
           runEnd = -1
           gap = 0
+          ink = 0
         }
       }
     }
-    if (runStart >= 0 && runEnd - runStart + 1 >= minH) {
+    if (runStart >= 0 && isBorder(runStart, runEnd, ink, minH)) {
       rawH.push({ pos: y, start: runStart, end: runEnd })
     }
   }
@@ -482,22 +488,25 @@ export function detectGridLines(
     let runStart = -1
     let runEnd = -1
     let gap = 0
+    let ink = 0
     for (let y = yMin; y < yMax; y++) {
       if (binary[y * width + x]) {
         if (runStart < 0) runStart = y
         runEnd = y
         gap = 0
+        ink++
       } else if (runStart >= 0) {
         gap++
         if (gap > gapTol) {
-          if (runEnd - runStart + 1 >= minV) rawV.push({ pos: x, start: runStart, end: runEnd })
+          if (isBorder(runStart, runEnd, ink, minV)) rawV.push({ pos: x, start: runStart, end: runEnd })
           runStart = -1
           runEnd = -1
           gap = 0
+          ink = 0
         }
       }
     }
-    if (runStart >= 0 && runEnd - runStart + 1 >= minV) {
+    if (runStart >= 0 && isBorder(runStart, runEnd, ink, minV)) {
       rawV.push({ pos: x, start: runStart, end: runEnd })
     }
   }
@@ -602,6 +611,43 @@ export function countInkPixels(
   return count
 }
 
+/** White out the table borders around a cell cut along their centre lines, and nothing more: a fixed margin would
+ * cut the first letter of text that stands close to the border. */
+export function eraseBorders(gray: Uint8Array, w: number, h: number, maxPx: number): void {
+  const side = (length: number, depth: number, at: (i: number, d: number) => number) => {
+    const limit = Math.min(maxPx, Math.floor(depth / 3))
+    const runs = Array.from({ length }, (_, i) => {
+      let from = 0
+      while (from < limit && gray[at(i, from)] >= 200) from++ // a bent border strays from its centre line
+      let end = from
+      while (end < limit && gray[at(i, end)] < 200) end++
+      return { from, end: from === limit ? 0 : end }
+    })
+    // a border, even a broken one, comes near both ends of the side; ink in the middle only is a digit, where the border is missing
+    const inked = runs.filter((r) => r.end)
+    const away = inked.filter((r) => r.from > 3).length > inked.length / 2
+    const fifth = Math.ceil(length / 5)
+    const inkIn = (from: number, to: number) => runs.slice(from, to).some((r) => r.end)
+    if (away && !(inkIn(limit, fifth) && inkIn(length - fifth, length - limit))) return
+    // the thin quarter is where no letter touches the border, even in a column full of text
+    const window = 40
+    for (let i = 0; i < length; i += window) {
+      const near = runs.slice(Math.max(0, i - window), i + 2 * window).map((r) => r.end).sort((a, b) => a - b)
+      const end = near[Math.floor(near.length / 4)]
+      for (let k = i; k < Math.min(length, i + window); k++) for (let d = 0; d <= end && d < depth; d++) gray[at(k, d)] = 255
+    }
+  }
+  side(h, w, (i, d) => i * w + d)
+  side(h, w, (i, d) => i * w + w - 1 - d)
+  side(w, h, (i, d) => d * w + i)
+  side(w, h, (i, d) => (h - 1 - d) * w + i)
+  // where two borders cross, a speck is left that would stretch the text area to the whole cell
+  const corner = Math.min(maxPx, Math.floor(w / 3), Math.floor(h / 3))
+  for (let y = 0; y < corner; y++) {
+    for (const row of [y * w, (h - 1 - y) * w]) gray.fill(255, row, row + corner).fill(255, row + w - corner, row + w)
+  }
+}
+
 /** White out residual table border lines hugging the outer edges of a cropped cell buffer. */
 export function clearBorderResidue(gray: Uint8Array, w: number, h: number, maxBorderPx = 4): void {
   if (w <= 0 || h <= 0) return
@@ -679,6 +725,27 @@ export function findInkBounds(
 
   if (count < 6 || maxX < minX || maxY < minY) return null
   return { x0: minX, y0: minY, x1: maxX + 1, y1: maxY + 1 }
+}
+
+/** A lone x that marks a cell. Tesseract needs words around a letter and reads it as M, Ị or nothing. */
+export function isCrossMark(gray: Uint8Array, w: number, h: number): boolean {
+  if (w < 8 || h < 8 || w > h * 1.4 || h > w * 1.45) return false // digits are taller: an 8 has the same waist
+  /** Mean darkness of a part of the letter, given in shares of its width and height. */
+  const dark = (left: number, right: number, top: number, bottom: number) => {
+    let sum = 0
+    let n = 0
+    for (let y = Math.floor(top * h); y < bottom * h; y++) {
+      for (let x = Math.floor(left * w); x < right * w; x++) {
+        sum += gray[y * w + x] < 200 ? 255 - gray[y * w + x] : 0
+        n++
+      }
+    }
+    return sum / n
+  }
+  const waist = dark(0.35, 0.65, 0.4, 0.6)
+  const beside = Math.max(dark(0, 0.2, 0.4, 0.6), dark(0.85, 1, 0.4, 0.6))
+  const arms = Math.min(dark(0, 0.35, 0, 0.3), dark(0.65, 1, 0, 0.3), dark(0, 0.35, 0.7, 1), dark(0.65, 1, 0.7, 1))
+  return waist > 50 && beside < waist * 0.25 && arms > waist * 0.2
 }
 
 /** Heuristic: detect whether a cell region contains at most a single horizontal text band. */

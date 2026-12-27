@@ -1,4 +1,4 @@
-type Point = { x: number; y: number }
+export type Point = { x: number; y: number }
 // Signed midpoint offsets in image fractions, clockwise from the top.
 // Array copies made by the corner editor naturally discard the automatic fit.
 type Curves = [number, number, number, number]
@@ -260,7 +260,11 @@ function fitPage(image: Float32Array, w: number, h: number, threshold: number,
 // Map output pixel centres through the unit-square-to-page homography.
 export function warpPage(rgba: Pixels, w: number, h: number, quad: Quad) {
   if (!isQuad(quad)) throw new Error('Góc trang không hợp lệ')
-  const [a, b, c, d] = quad.map(p => ({ x: p.x * w, y: p.y * h }))
+  return warp(rgba, w, h, quad.map(p => ({ x: p.x * w, y: p.y * h })), quad.curves)
+}
+
+/** Corners in pixels. With `outside`, they may lie outside the picture, where the result gets that gray level. */
+export function warp(rgba: Pixels, w: number, h: number, [a, b, c, d]: Point[], curves?: Curves, outside?: number) {
   const wide = Math.max(length(a, b), length(d, c))
   const tall = Math.max(length(a, d), length(b, c))
   const scale = Math.min(1, 3508 / Math.max(wide, tall))
@@ -276,7 +280,6 @@ export function warpPage(rgba: Pixels, w: number, h: number, quad: Quad) {
   const uy = b.y * (1 + g) - a.y
   // Blend opposite boundary displacements over the projective map.
   // Each parabola vanishes at its endpoints, so corners stay fixed.
-  const curves = quad.curves
   let dest = 0
   for (let y = 0; y < height; y++) {
     const v = (y + 0.5) / height
@@ -290,6 +293,12 @@ export function warpPage(rgba: Pixels, w: number, h: number, quad: Quad) {
       if (curves) {
         sx += 4 * w * v * (1 - v) * (curves[3] * (1 - u) + curves[1] * u)
         sy += 4 * h * u * (1 - u) * (curves[0] * (1 - v) + curves[2] * v)
+      }
+      if (outside !== undefined && (sx < -1 || sy < -1 || sx > w || sy > h)) {
+        data.fill(outside, dest, dest + 3)
+        data[dest + 3] = 255
+        dest += 4
+        continue
       }
       sx = Math.max(0, Math.min(w - 1, sx))
       sy = Math.max(0, Math.min(h - 1, sy))

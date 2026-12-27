@@ -1,6 +1,7 @@
 import { createWorker, OEM, PSM, type Worker } from 'tesseract.js'
 import type { ReadProgress } from '../extract'
-import { findTableGrids, type HLine, type PageLayout, type TextBox, type VLine } from './layout'
+import { inferBorders } from './borderless'
+import { findTableGrids, type HLine, type PageLayout, type TableGrid, type TextBox, type VLine } from './layout'
 import {
   adaptiveBinarize,
   clearBorderResidue,
@@ -10,8 +11,10 @@ import {
   downsampleGray2x,
   dropMarginNoise,
   enhanceGrayForOcr,
+  eraseBorders,
   estimateSkewAngle,
   findInkBounds,
+  isCrossMark,
   isSingleTextLine,
   ocrBlocksToTextBoxes,
   invertDarkAreas,
@@ -299,9 +302,22 @@ export async function ocrPdfPage(page: OcrRenderablePage, ctxInfo: OcrPageContex
       appliedSkew = skew
     }
   }
-  // Ignore isolated 1x1 boxes (e.g. cover-letter barcodes/stamps) that are not multi-row/multi-column tables
-  const grids = findTableGrids(hLines, vLines).filter((g) => g.xs.length >= 3 || g.ys.length >= 3)
+  // Light grey borders lie above the threshold for ink. Like the rotation, keep them only if the borders get longer.
+  const contrast = ds.gray.map((v) => Math.max(0, 255 - (255 - v) * 3))
+  const faint = detectGridLines(adaptiveBinarize(contrast, ds.width, ds.height), ds.width, ds.height, dsScale)
+  if (gridLength(faint) > gridLength({ hLines, vLines }) * 1.05) ({ hLines, vLines } = faint)
+  // Ignore isolated 1x1 boxes (e.g. cover-letter barcodes/stamps) that are not multi-row/multi-column tables.
+  // A solid banner is one too: each of its edges is seen as two lines close together.
+  const parts = (at: number[]) => at.filter((v, i) => i > 0 && v - at[i - 1] > 5).length
+  const isTable = (g: TableGrid) => parts(g.xs) >= 2 || parts(g.ys) >= 2
+  let grids = findTableGrids(hLines, vLines).filter(isTable)
   const enhanced = enhanceGrayForOcr(gray, width, height)
+  const inferred = grids.length ? null : inferBorders(enhanced, width, height)
+  if (inferred) {
+    hLines = inferred.hLines.map((l) => ({ y: l.y / scale, x1: l.x1 / scale, x2: l.x2 / scale }))
+    vLines = inferred.vLines.map((l) => ({ x: l.x / scale, y1: l.y1 / scale, y2: l.y2 / scale }))
+    grids = findTableGrids(hLines, vLines).filter(isTable)
+  }
 
   const reportStage = (stage: ReadProgress['stage'], detail: string) => {
     ctxInfo.onProgress?.({
@@ -323,17 +339,26 @@ export async function ocrPdfPage(page: OcrRenderablePage, ctxInfo: OcrPageContex
   if (grids.length > 0) {
     const inset = Math.max(5, Math.round(scale * 2.0))
     const cellTasks: Promise<void>[] = []
+    const lineHeights: number[] = [] // of the cells that look like one line of words
+    const readCells: Array<() => Promise<void>> = []
+    const unsure: Array<() => Promise<unknown>> = [] // a lone mark: the rest of its column tells an x from an 8
+    let hasCross = false
 
     for (const grid of grids) {
+      const columns = grid.xs.map(() => ({ numbers: 0, words: 0 }))
       for (const cell of grid.cells) {
-        const x0 = Math.round(cell.left * scale) + inset
-        const y0 = Math.round(cell.top * scale) + inset
-        const x1 = Math.round(cell.right * scale) - inset
-        const y1 = Math.round(cell.bottom * scale) - inset
-        if (x1 - x0 < 6 || y1 - y0 < 6) continue
+        const column = columns[cell.c0]
+        const x0 = Math.round(cell.left * scale)
+        const y0 = Math.round(cell.top * scale)
+        const x1 = Math.round(cell.right * scale)
+        const y1 = Math.round(cell.bottom * scale)
+        if (x1 - x0 < 6 + 2 * inset || y1 - y0 < 6 + 2 * inset) continue
 
         const cellSub = extractSubGray(enhanced, width, height, x0, y0, x1, y1)
-        clearBorderResidue(cellSub.buf, cellSub.w, cellSub.h, 5)
+        if (!inferred) {
+          eraseBorders(cellSub.buf, cellSub.w, cellSub.h, inset)
+          clearBorderResidue(cellSub.buf, cellSub.w, cellSub.h, 5)
+        }
         const ink = findInkBounds(cellSub.buf, cellSub.w, 0, 0, cellSub.w, cellSub.h)
         if (!ink) continue
 
@@ -353,13 +378,13 @@ export async function ocrPdfPage(page: OcrRenderablePage, ctxInfo: OcrPageContex
         const isNarrowStt = isStt && cell.right - cell.left <= 55
         // Small text can leave no blank row between two lines (accents touch descenders). One line of 14 pt text is
         // under 16 pt tall, and reading two lines as one silently loses a line.
-        const single = inkH / scale <= 16 && isSingleTextLine(dsBin, ds.width, absX0 / 2, absY0 / 2, absX1 / 2, absY1 / 2, dsScale)
-        const psm = single ? PSM.SINGLE_LINE : PSM.SINGLE_BLOCK
+        const looksSingle = inkH / scale <= 16 && isSingleTextLine(dsBin, ds.width, absX0 / 2, absY0 / 2, absX1 / 2, absY1 / 2, dsScale)
+        if (looksSingle && inkW > inkH * 2 && inkH > scale * 3) lineHeights.push(inkH)
         const tight = extractSubGray(cellSub.buf, cellSub.w, cellSub.h, tightX0, tightY0, tightX1, tightY1)
         const cropZoom = tight.w < 16 || tight.h < 20 ? 2 : 1
 
-        cellTasks.push(
-          (async () => {
+        readCells.push(async () => {
+            const psm = looksSingle && (!lineHeight || inkH <= lineHeight * 1.7) ? PSM.SINGLE_LINE : PSM.SINGLE_BLOCK
             const crop = grayBufferToCanvas(tight.buf, tight.w, tight.h, padPx, cropZoom)
             try {
               const effScale = scale * cropZoom
@@ -374,38 +399,45 @@ export async function ocrPdfPage(page: OcrRenderablePage, ctxInfo: OcrPageContex
                 blocks = await runRecognize(crop, PSM.SINGLE_CHAR, effDpi, onLoadStatus)
                 mapped = ocrBlocksToTextBoxes(blocks, absX0 * cropZoom, absY0 * cropZoom, padPx, effScale)
               }
+              // "STT" fills its narrow cell up to the edge of the shading, and the column is known to hold row numbers
+              if (inferred?.header && cell.r0 === 0 && cell.c0 === 0 && /\D/.test(mapped.items.map((it) => it.str).join(''))) mapped.items = [{ ...mapped.items[0], str: 'STT', conf: 90 }]
               const rawText = mapped.items.map((it) => it.str).join('').trim()
-              if (isNarrowStt || (isStt && isMisreadNumber(rawText))) {
-                if (!mapped.items.length || !/^\d+\.?$/.test(rawText)) {
-                  const sttZoom = tight.w < 28 || tight.h < 32 ? 2 : cropZoom
-                  const sttCrop =
-                    sttZoom === cropZoom ? crop : grayBufferToCanvas(tight.buf, tight.w, tight.h, padPx, sttZoom)
-                  try {
-                    const sttScale = scale * sttZoom
-                    const sttDpi = String(Math.round(72 * sttScale))
-                    for (const sttPsm of [PSM.SINGLE_WORD, PSM.SINGLE_CHAR]) {
-                      const sttBlocks = await runRecognize(sttCrop, sttPsm, sttDpi, onLoadStatus, '0123456789')
-                      const sttMapped = ocrBlocksToTextBoxes(
-                        sttBlocks,
-                        absX0 * sttZoom,
-                        absY0 * sttZoom,
-                        padPx,
-                        sttScale,
-                      )
-                      const sttText = sttMapped.items.map((it) => it.str).join('').trim()
-                      if (/^\d+$/.test(sttText)) {
-                        mapped = sttMapped
-                        break
-                      }
-                    }
-                  } finally {
-                    if (sttCrop !== crop) {
-                      sttCrop.width = 0
-                      sttCrop.height = 0
-                    }
+              const readDigits = async () => {
+                const sttZoom = tight.w < 28 || tight.h < 32 ? 2 : cropZoom
+                const sttCrop = grayBufferToCanvas(tight.buf, tight.w, tight.h, padPx, sttZoom)
+                try {
+                  const sttScale = scale * sttZoom
+                  const sttDpi = String(Math.round(72 * sttScale))
+                  for (const sttPsm of [PSM.SINGLE_WORD, PSM.SINGLE_CHAR]) {
+                    const sttBlocks = await runRecognize(sttCrop, sttPsm, sttDpi, onLoadStatus, '0123456789')
+                    const sttMapped = ocrBlocksToTextBoxes(sttBlocks, absX0 * sttZoom, absY0 * sttZoom, padPx, sttScale)
+                    if (/^\d+$/.test(sttMapped.items.map((it) => it.str).join('').trim())) return sttMapped
                   }
+                  return null
+                } finally {
+                  sttCrop.width = 0
+                  sttCrop.height = 0
                 }
               }
+              if ((isNarrowStt || (isStt && isMisreadNumber(rawText))) && !/^\d+\.?$/.test(rawText)) mapped = (await readDigits()) ?? mapped
+              const mark = extractSubGray(cellSub.buf, cellSub.w, cellSub.h, ink.x0, ink.y0, ink.x1, ink.y1)
+              if (/^x$/i.test(rawText)) hasCross = true
+              else if (/^\d+$/.test(rawText)) column.numbers++
+              else if (!isStt && cell.r0 > 0 && inkH > lineHeight * 0.4 && inkW < inkH * 2 && rawText.length <= 3) {
+                confSum += mapped.confSum
+                confCount += mapped.confCount
+                const cross = inkH < lineHeight * 0.8 && isCrossMark(mark.buf, mark.w, mark.h)
+                const [x, y] = [(cellSub.x0 + ink.x0) / scale, (cellSub.y0 + ink.y0) / scale]
+                unsure.push(async () => {
+                  if (column.numbers >= 3 && column.numbers > column.words * 2) {
+                    const digits = (await readDigits())?.items.map((it) => ({ ...it, conf: Math.min(it.conf ?? 70, 70) }))
+                    return items.push(...(digits ?? mapped.items))
+                  }
+                  // only on a page where other cells were read as an x: elsewhere the same shape is a letter such as Z
+                  items.push(...(cross && hasCross ? [{ str: 'x', x, y, w: inkW / scale, h: inkH / scale, bold: false, conf: 70 }] : mapped.items))
+                })
+                return
+              } else if (rawText) column.words++
               items.push(...mapped.items)
               confSum += mapped.confSum
               confCount += mapped.confCount
@@ -413,10 +445,12 @@ export async function ocrPdfPage(page: OcrRenderablePage, ctxInfo: OcrPageContex
               crop.width = 0
               crop.height = 0
             }
-          })(),
-        )
+        })
       }
     }
+    // In a tight list two lines of small text leave no gap and are as tall as one line of 14 pt.
+    const lineHeight = lineHeights.sort((a, b) => a - b)[lineHeights.length >> 1] ?? 0
+    for (const read of readCells) cellTasks.push(read())
 
     // Also OCR horizontal bands outside detected table grids (report info, section headings)
     const sortedGrids = [...grids].sort((a, b) => a.top - b.top)
@@ -466,7 +500,8 @@ export async function ocrPdfPage(page: OcrRenderablePage, ctxInfo: OcrPageContex
                     padPx,
                     scale,
                   )
-                  if (!mapped.items.length) continue
+                  // half a line at the edge of a picture reads as garbage that would become the title of the list
+                  if (!mapped.items.length || mapped.confSum < mapped.confCount * 60) continue
                   const lx0 = (Math.min(...line.words.map((w) => w.bbox.x0)) + sx0 - padPx) / 2
                   const ly0 = (Math.min(...line.words.map((w) => w.bbox.y0)) + sy0 - padPx) / 2
                   const lx1 = (Math.max(...line.words.map((w) => w.bbox.x1)) + sx0 - padPx) / 2
@@ -487,6 +522,7 @@ export async function ocrPdfPage(page: OcrRenderablePage, ctxInfo: OcrPageContex
     }
 
     await Promise.all(cellTasks)
+    await Promise.all(unsure.map((settle) => settle()))
 
     if (stripHits.length) {
       const sortedDensities = stripHits.map((h) => h.density).sort((a, b) => a - b)

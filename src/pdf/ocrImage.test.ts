@@ -11,9 +11,11 @@ import {
   countInkPixels,
   detectGridLines,
   downsampleGray2x,
+  eraseBorders,
   enhanceGrayForOcr,
   estimateSkewAngle,
   findInkBounds,
+  isCrossMark,
   isSingleTextLine,
   dropMarginNoise,
   isOcrJunk,
@@ -215,6 +217,65 @@ describe('ocrImage pure image and grid helpers', () => {
     const bounds = findInkBounds(gray, w, 0, 0, w, h)
     expect(bounds).toEqual({ x0: 10, y0: 8, x1: 28, y1: 20 })
     expect(findInkBounds(createBlankGray(w, h), w, 0, 0, w, h)).toBeNull()
+  })
+
+  it('erases a bent border but keeps a letter close to it, and leaves no speck in the corners', () => {
+    const [w, h] = [90, 120]
+    const gray = createBlankGray(w, h)
+    for (let y = 0; y < h; y++) gray.fill(20, y * w + (y < 60 ? 0 : 1), y * w + (y < 60 ? 2 : 3)) // moves 1 px half way
+    drawHLine(gray, w, h, 0, 0, w - 1, 2, 20)
+    gray[6 * w + 6] = 150 // where the two borders cross
+    drawRect(gray, w, h, 6, 50, 14, 66, 20)
+    eraseBorders(gray, w, h, 8)
+    expect(findInkBounds(gray, w, 0, 0, w, h)).toEqual({ x0: 6, y0: 50, x1: 14, y1: 66 })
+  })
+
+  it('does not erase a digit beside a border that is missing', () => {
+    const [w, h] = [100, 40]
+    const gray = createBlankGray(w, h)
+    drawVLine(gray, w, h, 6, 9, 30, 3, 20)
+    eraseBorders(gray, w, h, 8)
+    expect(findInkBounds(gray, w, 0, 0, w, h)).toEqual({ x0: 6, y0: 9, x1: 9, y1: 31 })
+  })
+
+  it('keeps the first letters of a column full of text that touches the border', () => {
+    const [w, h] = [90, 160]
+    const gray = createBlankGray(w, h)
+    drawVLine(gray, w, h, 0, 0, h - 1, 2, 20)
+    for (let y = 10; y < 150; y += 20) drawRect(gray, w, h, 2, y, 7, y + 13, 20)
+    eraseBorders(gray, w, h, 8)
+    expect(countInkPixels(gray, w, 0, 0, w, h)).toBeGreaterThan(7 * 13 * 3)
+  })
+
+  it('knows a lone x from other letters', () => {
+    const letter = (rows: string[]) => {
+      const zoom = 3
+      const [w, h] = [rows[0].length * zoom, rows.length * zoom]
+      return isCrossMark(Uint8Array.from({ length: w * h }, (_, i) => (rows[Math.floor(i / w / zoom)][Math.floor((i % w) / zoom)] === '#' ? 40 : 255)), w, h)
+    }
+    expect(letter(['#...#', '.#.#.', '..#..', '.#.#.', '#...#'])).toBe(true)
+    expect(letter(['#...#', '##.##', '#.#.#', '#...#', '#...#'])).toBe(false) // M
+    expect(letter(['.###.', '#...#', '#...#', '#...#', '.###.'])).toBe(false) // o
+    expect(letter(['.###.', '#...#', '#...#', '.###.', '.###.', '#...#', '#...#', '.###.'])).toBe(false) // 8
+    expect(letter(['..#..', '..#..', '#####', '..#..', '..#..'])).toBe(false) // +
+    expect(letter(['#...#', '.#.#.', '..#..', '..#..', '..#..'])).toBe(false) // Y
+  })
+
+  it('does not take the same letter in every row for a border', () => {
+    const [w, h] = [600, 420]
+    const gray = createBlankGray(w, h)
+    for (let y = 40; y <= 400; y += 24) drawHLine(gray, w, h, y, 50, 550, 2)
+    for (const x of [50, 160, 550]) drawVLine(gray, w, h, x, 40, 401, 2)
+    for (let y = 40; y < 400; y += 24) drawVLine(gray, w, h, 170, y + 6, y + 20, 2)
+    const { hLines, vLines } = detectGridLines(adaptiveBinarize(gray, w, h), w, h, 2)
+    expect(findTableGrids(hLines, vLines).map((g) => g.xs.length)).toEqual([3])
+    // a dashed border still counts
+    const dashed = createBlankGray(w, h)
+    for (let y = 40; y <= 400; y += 24) drawHLine(dashed, w, h, y, 50, 550, 2)
+    for (const x of [50, 550]) drawVLine(dashed, w, h, x, 40, 401, 2)
+    for (let y = 40; y < 400; y += 10) drawVLine(dashed, w, h, 160, y, y + 7, 2)
+    const found = detectGridLines(adaptiveBinarize(dashed, w, h), w, h, 2)
+    expect(findTableGrids(found.hLines, found.vLines).map((g) => g.xs.length)).toEqual([3])
   })
 
   it('ignores scan edge shadows and single-touch vertical text strokes inside cells', () => {
