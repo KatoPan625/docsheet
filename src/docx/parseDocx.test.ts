@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import JSZip from 'jszip'
-import { buildSections, judgeOf, parseDocx, parseDocumentXml, reportInfoFromLines, sheetNames } from './parseDocx'
+import { type Item, buildSections, judgeOf, parseDocx, parseDocumentXml, reportInfoFromLines, sheetNames } from './parseDocx'
 
 it('aligns OCR metadata when a text table continues on a scanned page', () => {
   const cell = { conf: 72, src: [{ page: 1, x: 10, y: 20, w: 50, h: 15 }] }
@@ -448,4 +448,37 @@ it('tells a register with a signature column from a signature block', () => {
   expect(read(['Số hồ sơ', 'Người nhận', 'Ký, ghi rõ họ tên'], ['HS-17', 'Mẫu A', ''])).toBe(1)
   expect(read(['NGƯỜI LẬP', 'CHÁNH ÁN'], ['(Ký, ghi rõ họ tên)', '(Ký, ghi rõ họ tên)'])).toBe(0)
   expect(read(['(Đã ký)', '(Ký, ghi rõ họ tên)'], ['Mẫu A', 'Mẫu B'])).toBe(0)
+})
+
+describe('appendices', () => {
+  const p = (text: string): Item => ({ kind: 'p', text })
+  const list = (first: string, scan = true): Item => {
+    const rows = [['STT', 'Số thụ lý', 'Đương sự'], [first, '9901/2026/TLST-DS', 'Mẫu A']]
+    return { kind: 't', rows, spanRows: new Set(), ...(scan && { confs: rows.map((r) => r.map(() => ({ conf: 90, src: [] }))) }) }
+  }
+  const titles = (...items: Item[]) => buildSections(items).map((s) => [s.title, s.tables.length])
+
+  it('makes each appendix of a scan a section and leaves the main list whole', () => {
+    expect(titles(p('DANH SÁCH VỤ ÁN'), list('1'), p('DANH SÁCH VỤ ẢN'), list('2'),
+      p('DANH SÁCH VỤ ÁN'), p('PHỤ LỤC 01 - Sở Mẫu A'), list('1'), p('PHỤ LỤC 01 - Sở Mẫu A'), list('2'), p('Phụ lục 327 — Sở Mẫu B'), list('87'), p('PHỤ LỤC 03 Sở Mẫu C'), list('1')))
+      .toEqual([['DANH SÁCH VỤ ÁN', 2], ['PHỤ LỤC 01 - Sở Mẫu A', 2], ['Phụ lục 02 — Sở Mẫu B', 1], ['PHỤ LỤC 03 Sở Mẫu C', 1]])
+  })
+
+  it('starts another list after the last appendix of a typed file, and repairs only the number of the appendix', () => {
+    expect(titles(p('PHỤ LỤC 01 - Sở Mẫu'), list('1', false), p('PHỤ LỤC 02 - Sở Thử'), list('1', false), p('DANH SÁCH BỔ SUNG'), list('1', false)))
+      .toEqual([['PHỤ LỤC 01 - Sở Mẫu', 1], ['PHỤ LỤC 02 - Sở Thử', 1], ['DANH SÁCH BỔ SUNG', 1]])
+    expect(titles(p('DANH SÁCH CHÍNH'), list('1', false), p('PHỤ LỤC 01 - Sở Mẫu'), list('1', false), list('1', false), p('PHỤ LỤC 02 - Sở Thử'), list('1', false)).map(([t]) => t))
+      .toEqual(['DANH SÁCH CHÍNH', 'PHỤ LỤC 01 - Sở Mẫu', 'PHỤ LỤC 01 - Sở Mẫu', 'PHỤ LỤC 02 - Sở Thử'])
+    expect(titles(p('PHỤ LỤC 01 - A'), list('1'), p('PHỤ LỤC II - KV10'), list('1'), p('PHỤ LỤC 03 - B'), list('1'))[1][0]).toBe('PHỤ LỤC II - KV10')
+  })
+
+  it('adds the title of the list to a bare number', () => {
+    expect(titles(p('Phụ lục I'), p('(Kèm theo Công văn số 1)'), p('DANH SÁCH ÁN QUÁ HẠN'), list('1', false), p('Phụ lục II'), p('DANH SÁCH ÁN QUÁ HẠN'), list('1', false)))
+      .toEqual([['Phụ lục I - DANH SÁCH ÁN QUÁ HẠN', 1], ['Phụ lục II - DANH SÁCH ÁN QUÁ HẠN', 1]])
+  })
+
+  it('keeps the title of the list below a single appendix or a mention in a letter', () => {
+    expect(titles(p('Phụ lục I'), p('DANH SÁCH ÁN QUÁ HẠN'), list('1', false))).toEqual([['DANH SÁCH ÁN QUÁ HẠN', 1]])
+    expect(titles(p('Phụ lục 1: danh sách'), p('Phụ lục 2: thống kê'), p('Nơi nhận'), p('Lưu'), p('Ký'), p('Mẫu'), p('DANH SÁCH ÁN QUÁ HẠN'), list('1', false))).toEqual([['DANH SÁCH ÁN QUÁ HẠN', 1]])
+  })
 })

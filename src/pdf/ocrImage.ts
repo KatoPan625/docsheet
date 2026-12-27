@@ -409,7 +409,6 @@ export function enhanceGrayForOcr(gray: Uint8Array, width?: number, height?: num
 // `\b` is ASCII-only in JS, so word edges are written as "no letter/digit next to it".
 const OCR_FIXES: [RegExp, string][] = [
   [/SIT|STI|5TT/gu, 'STT'],
-  [/KV[Il](\d+)/gu, 'KV1$1'],
   [/Th[âầẳấ]m\s+phán/gu, 'Thẩm phán'],
   [/TH[ÂẢẦẲẤ]M\s+PHÁN/gu, 'THẨM PHÁN'],
   [/th[ẳầâ]\s*m\s+định/gu, 'thẩm định'],
@@ -423,8 +422,17 @@ const OCR_FIXES: [RegExp, string][] = [
 /** Conservative post-OCR cleanup for unambiguous misreads of the report template's fixed words. */
 export function normalizeOcrCellText(text: string): string {
   if (!text) return text
-  return OCR_FIXES.reduce((t, [re, to]) => t.replace(re, to), text)
+  return areaCodes(OCR_FIXES.reduce((t, [re, to]) => t.replace(re, to), text))
 }
+
+/** "KVI0", "kKV10", "KV1I0" for KV10 (khu vực): a 1 reads as a letter, or twice. "KVII" may be a Roman number: only `all` reads it as 11. */
+export const areaCodes = (text: string, all = false) =>
+  text.replace(/(?<![\p{L}\d])(k?)([kK])V([\dIlJ]{2,3})(?![\p{L}\d])/gu, (code, extra: string, k: string, digits: string) => {
+    const letters = /[IlJ]/.test(digits)
+    if (!(letters && (all || /\d/.test(digits))) && !(extra && k === 'K' && /^\d+$/.test(digits))) return code
+    const n = digits.replace(/[IlJ]/g, '1')
+    return 'KV' + (letters && /^11\d$/.test(n) ? n.slice(1) : n)
+  })
 
 /** Detect table horizontal and vertical border lines from a binary (1=ink) image, returned in PDF points. */
 export function detectGridLines(

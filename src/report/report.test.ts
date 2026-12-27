@@ -298,3 +298,33 @@ it('names a column once when its heading spans several lines', () => {
   const { groups } = groupFiles([{ name: 'Mẫu.xlsx', sections: [{ title: 'Phụ lục', tables: [table] }] }])
   expect(buildReport(groups, view).issues.map((i) => i.column)).toContain('Số thụ lý')
 })
+
+it('counts cases that appendices repeat once, and does not call them duplicates', () => {
+  const list = (title: string, ...nos: string[]) => ({ title, tables: [[['STT', 'Số, ngày thụ lý', 'Thẩm phán'], ...nos.map((n, i) => [String(i + 1), `${n}/2026/TLST-DS`, 'Lê Mẫu'])]] })
+  const view: View = { judges: [], caseTypes: [], years: [], sort: 'original', infoCols: false }
+  const build = (...sections: ReturnType<typeof list>[]) => buildReport(groupFiles([{ name: 'a.pdf', sections }]).groups, view)
+  const r = build(list('Danh sách chính', '9901', '9902', '9903'), list('Phụ lục 01 - Sở Mẫu', '9901', '9902'), list('Phụ lục 02 - Sở Thử', '9902', '9903', '9903'))
+  expect(r.total).toBe(3)
+  expect(r.uncounted).toEqual([{ name: '2 phụ lục lặp lại hồ sơ của danh sách chính', rows: 5 }])
+  expect(r.issues.map((i) => [i.sheet[0], i.stt])).toEqual([['3', '2'], ['3', '3']]) // twice in one appendix is still a duplicate
+  // a typed appendix with one more case is counted
+  expect(build(list('Danh sách chính', '9901', '9902'), list('Phụ lục 01', '9901', '9909')).total).toBe(4)
+  const noNumber = list('Phụ lục 01', '9901')
+  noNumber.tables[0].push(['2', '', 'Trần Thử'])
+  noNumber.tables[0].forEach((r, i) => r.push(i ? 'Mẫu A - Mẫu B' : 'Đương sự'))
+  expect(build(list('Danh sách chính', '9901'), noNumber).total).toBe(3)
+  // appendices with cases of their own are counted
+  expect(build(list('Danh sách chính', '9901'), list('Phụ lục 01', '9902', '9903')).total).toBe(3)
+  expect(build(list('Phụ lục 01', '9901'), list('Phụ lục 02', '9902')).total).toBe(2)
+})
+
+it('does not ask to look again at an unsure cell whose text the column repeats', () => {
+  const src = [{ page: 0, x: 0, y: 0, w: 1, h: 1 }]
+  const cells = [...Array(6).fill(['KV10', 90]), ['KV10', 30], ['KV16', 30]] as [string, number][]
+  const section = {
+    title: 'A', tables: [[['STT', 'Khu vực', 'Số, ngày thụ lý'], ...cells.map(([v], i) => [String(i + 1), v, `990${i}/2026/TLST-DS`])]],
+    confs: [[[], ...cells.map(([, conf]) => [{ conf: 20, src }, { conf, src }])]],
+  }
+  const r = buildReport(groupFiles([{ name: 'a.pdf', sections: [section] }]).groups, { judges: [], caseTypes: [], years: [], sort: 'original', infoCols: false })
+  expect(r.issues.map((i) => i.stt)).toEqual(['8'])
+})

@@ -25,6 +25,7 @@ import {
 } from './corrections'
 import { JudgeList } from './JudgeList'
 import { applyJudgeFixes, findJudgeFixes, namesInTextFiles, parseJudgeNames, type JudgeFix } from './judgeNames'
+import { findRepeatFixes } from './repeatedValues'
 import { applyReferenceFixes, type ReferenceFix } from './referenceNames'
 import { applySurnameFixes, findSurnameFixes } from './surnames'
 import { ReferenceCheck } from './ReferenceCheck'
@@ -196,6 +197,7 @@ export function ReportPanel({
   const [reviewTarget, setReviewTarget] = useState<ReviewTarget | null>(null)
   const [reviewSeq, setReviewSeq] = useState(0)
   const [judgeReview, setJudgeReview] = useState<JudgeFix[] | null>(null)
+  const [repeatReview, setRepeatReview] = useState<JudgeFix[] | null>(null)
   const [surnameReview, setSurnameReview] = useState<ReferenceFix[] | null>(null)
   const [exportHeld, setExportHeld] = useState(false)
   const heldForRef = useRef('')
@@ -346,6 +348,11 @@ export function ReportPanel({
     [onFilesChange, files, savedJudges, judgesInFiles, template, dismissedKeys],
   )
 
+  const repeatFixes = useMemo(() => {
+    const judges = new Set(judgeFixes.map((f) => f.from))
+    return (onFilesChange ? findRepeatFixes(files) : []).filter((f) => !judges.has(f.from) && !dismissedKeys.has(ruleKey(f)))
+  }, [onFilesChange, files, judgeFixes, dismissedKeys])
+
   const surnameFixes = useMemo(
     () => (onFilesChange ? findSurnameFixes(files) : []).filter((f) => !dismissedKeys.has(ruleKey(f))),
     [onFilesChange, files, dismissedKeys],
@@ -402,6 +409,18 @@ export function ReportPanel({
     // names left unticked are right as they are: do not ask again
     judgeReview?.filter((f) => !selected.includes(f)).forEach((f) => dismissSuggestion(ruleKey(f)))
     closeJudgeReview()
+  }
+
+  const closeRepeatReview = () => {
+    setRepeatReview(null)
+    restoreReviewFocus()
+  }
+
+  const handleApplyRepeats = (selected: JudgeFix[]) => {
+    const cells = selected.flatMap((f) => f.cells)
+    applyFiles(applyRule(files, cells), cells.length)
+    repeatReview?.filter((f) => !selected.includes(f)).forEach((f) => dismissSuggestion(ruleKey(f)))
+    closeRepeatReview()
   }
 
   /** The first export of these files stops at surnames nobody has looked at; the next one goes through. */
@@ -630,7 +649,7 @@ export function ReportPanel({
         </p>
       ))}
 
-      {(activeUndo || suggestions.length > 0 || judgeFixes.length > 0 || surnameFixes.length > 0) && (
+      {(activeUndo || suggestions.length > 0 || judgeFixes.length > 0 || repeatFixes.length > 0 || surnameFixes.length > 0) && (
         <div className="review-suggestions">
           {activeUndo && (
             <div className="review-suggestion-row" role="status">
@@ -654,6 +673,27 @@ export function ReportPanel({
                   Xem
                 </button>
                 <button type="button" className="link" onClick={() => judgeFixes.forEach((f) => dismissSuggestion(ruleKey(f)))}>
+                  Bỏ qua
+                </button>
+              </div>
+            </div>
+          )}
+          {repeatFixes.length > 0 && (
+            <div className="review-suggestion-row">
+              <span>
+                {repeatFixes.reduce((n, f) => n + f.cells.length, 0)} ô gần giống chữ lặp lại trong cùng cột, như “{repeatFixes[0].from}”.
+              </span>
+              <div className="session-banner-actions">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    reviewReturnFocusRef.current = e.currentTarget
+                    setRepeatReview(repeatFixes)
+                  }}
+                >
+                  Xem
+                </button>
+                <button type="button" className="link" onClick={() => repeatFixes.forEach((f) => dismissSuggestion(ruleKey(f)))}>
                   Bỏ qua
                 </button>
               </div>
@@ -923,6 +963,7 @@ export function ReportPanel({
         onClose={closeReview}
       />
       <JudgeDialog fixes={judgeReview} onApply={handleApplyJudges} onClose={closeJudgeReview} />
+      <JudgeDialog values fixes={repeatReview} onApply={handleApplyRepeats} onClose={closeRepeatReview} />
       {surnameReview && <ReferenceDialog surnames exportHeld={exportHeld} fixes={surnameReview} onApply={handleApplySurnames} onClose={closeSurnameReview} />}
     </section>
   )

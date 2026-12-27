@@ -11,7 +11,7 @@ const SURNAMES: Record<string, string[]> = {
 const plain = (s: string) => fold(s).replace(/^nguyee+n$/, 'nguyen') // OCR reads "NGUYÊỄN"; "Lee" is another name
 const BY_LETTERS = new Map(Object.keys(SURNAMES).map((name) => [plain(name), name]))
 
-const NAME_COLUMN = /ho (va )?ten|duong su|tham phan|nguyen don|bi (don|cao|can)|thu ky/
+export const NAME_COLUMN = /ho (va )?ten|duong su|tham phan|nguyen don|bi (don|cao|can)|thu ky/
 /** A name at the start of a cell (a new line may continue the name before it), after "NĐ:", a comma or a dash, or after "ông", "bà". */
 const NAME = /(?<=^|[:;,]\s{0,3}|\s[-–]\s{0,3}|(?<!\p{L})(?:[NB][ĐD]I?)?(?:ông|Ông|ÔNG|bà|Bà|BÀ)\s{1,3})(?!(?:[NB][ĐD]I?)?(?:Ông|ÔNG|Bà|BÀ) )(\p{Lu}\p{L}*)(?: +\p{Lu}\p{L}*){1,5}/gu
 

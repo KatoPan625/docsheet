@@ -1,5 +1,6 @@
 import { fold, sheetNames } from '../docx/parseDocx'
 import type { Sheet } from '../excel/xlsx'
+import { columnKeys, countValues, LOW_CONFIDENCE } from './repeatedValues'
 import { type Group, newNumbers, type Row } from '../merge/merge'
 import { caseDateColumn, caseTypeCode, COURT_REPORT, detectRoles, type Roles, type Template } from './template'
 
@@ -152,11 +153,22 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
     // a heading the template does not know ('Số TL') is still a case list when its rows or other headings say so
     const isCases = Math.max(roles.caseNo, roles.caseType, roles.judge) >= 0 || g.rows.some((r) => r.info.judge || r.info.unit) ||
       CASE_HEADING.test(heading) || (MAYBE_CASES.test(heading) && !SUMMARY.test(heading)) || g.rows.some((r) => r.cells.some((c) => CASE_NUMBER.test(c)))
-    return { g, roles, isCases, rows: g.rows.map((r) => ({ r, f: factsOf(r, roles, template, dateCol) })) }
+    const isAppendix = /^phu luc /.test(fold(g.title))
+    return { g, roles, isCases, isAppendix, rows: g.rows.map((r) => ({ r, f: factsOf(r, roles, template, dateCol) })) }
   })
   const cases = prepared.some((p) => p.isCases)
+  // appendices that hand out the cases of the main list again, one part to each office; a scan misreads some numbers
+  const main = new Set(prepared.filter((p) => p.isCases && !p.isAppendix).flatMap((p) => p.rows.filter((x) => x.f.caseNo).map((x) => rowKey(x.f))))
+  const appendices = prepared.filter((p) => p.isCases && p.isAppendix && p.rows.length).map((p) => ({
+    title: p.g.title, rows: p.rows.length, others: p.rows.filter((x) => !x.f.caseNo || !main.has(rowKey(x.f))).length, scan: p.rows.some((x) => x.r.confs),
+  }))
+  const sum = (key: 'rows' | 'others', of: typeof appendices) => of.reduce((n, a) => n + a[key], 0)
+  const scans = appendices.filter((a) => a.scan)
+  const again = appendices.filter((a) => (a.scan ? sum('others', scans) <= sum('rows', scans) * 0.2 : !a.others))
+  const repeated = new Set(again.map((a) => a.title))
+  const isRepeat = (p: { g: Group }) => repeated.has(p.g.title)
   // a list of people next to the case lists has no judge to filter by and is not counted as cases
-  const counted = <T extends { isCases: boolean }>(ps: T[]) => ps.filter((p) => p.isCases === cases)
+  const counted = <T extends { isCases: boolean; g: Group }>(ps: T[]) => ps.filter((p) => p.isCases === cases && !isRepeat(p))
   const all = counted(prepared).flatMap((p) => p.rows.map((x) => x.f))
   const options = { judges: sortVals(all.map((f) => f.judge)), caseTypes: sortVals(all.map((f) => f.caseType)), years: sortVals(all.map((f) => f.year)) }
 
@@ -176,9 +188,13 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
   const issues: Issue[] = []
   const deadlines = { overdue: 0, soon: 0 }
   const asOf = view.asOf ?? new Date().toLocaleDateString('sv-SE')
+  const columnName = (header: string[][], c: number) => [...new Set(header.map((h) => h[c] ?? ''))].join(' ').replace(/\s+/g, ' ').trim()
+  const keysByGroup = groups.map((g) => columnKeys((g.header[0] ?? []).map((_, c) => columnName(g.header, c))))
+  const values = countValues(groups.map((g, i) => ({ keys: keysByGroup[i], rows: g.rows })))
   const seen = new Map<string, { sheet: Sheet; row: number; col: number; where: string }[]>()
 
-  const sheets: Sheet[] = shownGroups.map(({ g, roles, rows }, gi) => {
+  const sheets: Sheet[] = shownGroups.map((group, gi) => {
+    const { g, roles, rows } = group
     const header = g.header.map((h, i) => (infoCols ? [...h, i === 0 ? 'Thẩm phán (theo báo cáo)' : '', i === 0 ? 'Đơn vị' : ''] : h))
     const stt = newNumbers(g.header, rows.map(({ r }) => r), template)
     const data = rows.map(({ r, f }, i) => {
@@ -200,7 +216,7 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
         )),
       ],
     }
-    const colName = (c: number) => [...new Set(header.map((h) => h[c] ?? ''))].join(' ').replace(/\s+/g, ' ').trim() || `Cột ${c + 1}`
+    const colName = (c: number) => columnName(header, c) || `Cột ${c + 1}`
     const mark = (row: number, col: number, level: Issue['level'], msg: string) => {
       sheet.marks!.push({ row, col, level, msg })
       issues.push({ level, sheet: sheet.name, stt: sheet.rows[row][0] ?? '', column: colName(col), msg })
@@ -231,7 +247,7 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
         if (bad.length) mark(row, c, 'error', `Ngày không hợp lệ: ${bad.join(', ')}`)
         const ocr = r.confs?.[c]
         const conf = ocr?.conf
-        if (conf !== undefined && conf < 78 && text.trim()) {
+        if (conf !== undefined && conf < LOW_CONFIDENCE && text.trim() && !(stt && !c) && !values.confirmed(keysByGroup[gi][c], text)) {
           mark(row, c, 'warn', `OCR độ tin cậy thấp (${conf}%) — nên kiểm tra lại`)
         }
         if (ocr?.src && conf !== undefined) {
@@ -244,14 +260,14 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
         if (deadline && config && deadline.daysLeft <= config.warnDays) {
           const { daysLeft, due } = deadline
           if (daysLeft < 0) {
-            deadlines.overdue++
+            if (!isRepeat(group)) deadlines.overdue++
             mark(row, roles.caseNo, 'error', `Quá hạn ${-daysLeft} ngày (hạn ${due})`)
           } else {
-            deadlines.soon++
+            if (!isRepeat(group)) deadlines.soon++
             mark(row, roles.caseNo, 'warn', daysLeft === 0 ? `Hết hạn hôm nay (${due})` : `Còn ${daysLeft} ngày đến hạn (${due})`)
           }
         }
-        const k = rowKey(f)
+        const k = isRepeat(group) ? `${g.title}\n${rowKey(f)}` : rowKey(f)
         seen.set(k, [...(seen.get(k) ?? []), { sheet, row, col: roles.caseNo, where: `${sheet.name}, STT ${sheet.rows[row][0]} (${r.file})` }])
       }
     })
@@ -270,8 +286,10 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
   }
 
   const shownFacts = counted(shownGroups).map((p) => p.rows.map((x) => x.f))
-  if (cases) sheets.push(statsSheet(names.filter((_, i) => prepared[i].isCases), shownFacts))
+  if (cases) sheets.push(statsSheet(names.filter((_, i) => prepared[i].isCases && !isRepeat(prepared[i])), shownFacts))
   const uncounted = cases ? prepared.flatMap((p, i) => (p.isCases || !p.rows.length ? [] : [{ name: names[i], rows: p.rows.length }])) : []
+  const others = sum('others', again)
+  if (again.length) uncounted.push({ name: `${again.length} phụ lục lặp lại hồ sơ của danh sách chính${others ? `, trong đó ${others} dòng không khớp số thụ lý` : ''}`, rows: sum('rows', again) })
   return { sheets, issues, deadlines, uncounted, shown: shownFacts.flat().length, total: all.length, cases, info, options }
 }
 

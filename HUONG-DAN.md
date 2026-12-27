@@ -42,6 +42,7 @@ Cột đầu là tên việc cần bấm sau khi thả file.
 | Chuyển sang Excel; Đọc ảnh chụp | Sửa ô kèm ảnh gốc | Bấm vào một ô hoặc một dòng lỗi, sửa, bấm **Lưu và xem ô tiếp** | Báo cáo và thống kê tính lại ngay |
 | Chuyển sang Excel; Đọc ảnh chụp | Sửa hàng loạt lỗi đọc giống nhau | Sửa một ô, bấm **Xem** ở dòng "Còn … ô có …", chọn các ô cần sửa | Các ô đã chọn được sửa cùng lúc, có **Hoàn tác** |
 | Chuyển sang Excel; Đọc ảnh chụp | Gợi ý sửa tên thẩm phán đọc sai | Lưu danh sách ở mục **Tên thẩm phán**, bấm **Xem** ở dòng báo tên có thể đọc sai, chọn tên cần sửa | Mọi hồ sơ của tên đó được sửa cùng lúc, có **Hoàn tác** |
+| Chuyển sang Excel; Đọc ảnh chụp | Gợi ý sửa ô khác chữ lặp lại trong cột | Bấm **Xem** ở dòng "… ô gần giống chữ lặp lại trong cùng cột", bỏ chọn chỗ không cần sửa | "Do đạc/bán vẽ" được sửa thành "Đo đạc/bản vẽ" như các ô khác, có **Hoàn tác** |
 | Chuyển sang Excel; Đọc ảnh chụp | Gợi ý sửa họ đọc sai dấu | Bấm **Xem** ở dòng "… họ người có thể đọc sai dấu", bỏ chọn chỗ không cần sửa | Họ như "NGUYÊN", "TRÀN" được sửa thành "NGUYỄN", "TRẦN", có **Hoàn tác** |
 | Chuyển sang Excel; Đọc ảnh chụp | Đối chiếu tên với file cũ | Mở bản scan, bấm **Đối chiếu với file cũ**, chọn file `.docx`, `.xlsx` cũ, tích chỗ cần sửa | Tên đương sự đọc sai dấu được sửa theo file cũ, có **Hoàn tác** |
 | Chuyển sang Excel; Đọc ảnh chụp | Báo khi có thể thiếu hồ sơ | Mở **Kiểm tra dữ liệu** | Cảnh báo tại hồ sơ đứng sau chỗ STT gốc bị nhảy |
@@ -83,6 +84,10 @@ Với tên thẩm phán, hãy lưu danh sách tên một lần ở mục **Tên 
 Họ phổ biến bị đọc sai dấu trong cột tên người được gợi ý sửa mà không cần lưu gì trước. Nếu bạn bấm xuất khi chưa xem, trang mở danh sách này trước: duyệt hoặc bấm **Hủy**, rồi bấm xuất lại. Trang chỉ sửa phần họ: tên đệm và tên vẫn phải tự soát, nên ô kém chắc chắn vẫn nằm trong **Kiểm tra dữ liệu**.
 
 Với tên đương sự, nếu có file Word hoặc Excel cũ của các hồ sơ đó, bấm **Đối chiếu với file cũ**. Hồ sơ được khớp theo số và ngày thụ lý. Chỗ chỉ khác dấu được chọn sẵn, chỗ khác cả chữ cái thì bạn tự chọn. Hãy so với bản gốc vì file cũ cũng có thể gõ sai. Hồ sơ mới, không có trong file cũ, vẫn phải tự soát.
+
+Khi một cột lặp lại cùng một chữ nhiều lần (nhóm vướng mắc, tên cơ quan, tình trạng), ô chỉ lệch dấu hoặc lệch một chữ cái so với chữ đó được gợi ý sửa. Ô lệch dấu được chọn sẵn, ô lệch chữ cái thì bạn tự chọn. Mã và số khác nhau không được gợi ý.
+
+File có từ hai phụ lục trở lên (PHỤ LỤC 01, PHỤ LỤC 02…) thì mỗi phụ lục thành một sheet riêng. Nếu các phụ lục chỉ chia lại hồ sơ của danh sách chính, trang không tính chúng vào tổng số và không báo trùng với danh sách chính.
 
 Báo cáo đánh lại STT từ 1, nên hãy xem **Kiểm tra dữ liệu**: nếu STT trong file gốc nhảy (41 sang 43) hoặc không bắt đầu từ 1, trang sẽ báo có thể thiếu hồ sơ.
 
@@ -157,7 +162,13 @@ Có hai cách:
 
 **Trên web:** thả một file `.docx` hoặc `.xlsx`, bấm **Chuyển sang PDF**, xem trước rồi bấm **Lưu thành PDF**. Trong hộp thoại in, chọn lưu dưới dạng PDF. Nếu thấy ngày giờ hoặc địa chỉ trang ở mép giấy, bỏ chọn Đầu trang và chân trang. Nên dùng Chrome hoặc Edge.
 
-Với Excel, bấm **Tải Word** để lưu bản `.docx` đang xem. Mỗi sheet có nội dung bắt đầu ở trang mới, giữ thứ tự và ô gộp của bảng. Trang bỏ qua sheet, dòng và cột ẩn. Mỗi bảng tối đa 63 cột hiện. Chữ cỡ 13; sheet quá dài (hơn khoảng 10 trang) hoặc quá nhiều cột thì tự giảm dần, thấp nhất là cỡ 9, và trang có báo. Không giữ biểu đồ, ảnh, màu nền hoặc cỡ chữ gốc. File `.xls` cần lưu thành `.xlsx` trong Excel trước.
+Với Excel, bấm **Tải Word** để lưu bản `.docx` đang xem. Mỗi sheet có nội dung bắt đầu ở trang mới, giữ thứ tự và ô gộp của bảng. Trang bỏ qua sheet, dòng và cột ẩn.
+
+Bản in dùng lề và hướng giấy đã đặt trong Excel, lặp lại tiêu đề bảng ở mỗi trang, đánh số trang từ trang 2 và giữ phần ký tên cùng trang với dòng cuối. Khổ giấy luôn là A4. Bảng rộng hơn khổ dọc tự chuyển sang khổ ngang. Nếu các cột đều rộng bằng nhau, như Google Sheet mới tạo, độ rộng được chia lại theo chữ. Tên sheet chỉ được in khi sheet không có tiêu đề riêng.
+
+Nếu file có đặt vùng in, cột nằm ngoài vùng in được bỏ và trang có báo tên cột. Dòng nằm dưới vùng in vẫn được giữ, vì đó thường là hồ sơ thêm sau.
+
+ Mỗi bảng tối đa 63 cột hiện. Chữ cỡ 13; sheet quá dài (hơn khoảng 10 trang), quá nhiều cột hoặc tiêu đề bảng quá cao thì tự giảm dần, thấp nhất là cỡ 9, và trang có báo. Không giữ biểu đồ, ảnh, màu nền hoặc cỡ chữ gốc. File `.xls` cần lưu thành `.xlsx` trong Excel trước.
 
 **Trên máy:** bấm đúp `tools\Word sang PDF.cmd` rồi chọn thư mục, hoặc kéo file, thư mục Word thả lên nó, đợi đến dòng **Tóm tắt**. File gốc không đổi. PDF đã có sẵn thì được bỏ qua: muốn tạo lại, hãy xóa PDF cũ trước. Thư mục con không được quét. Muốn chép sang máy khác, chép cả hai file `Word sang PDF.cmd` và `word-sang-pdf.ps1`.
 

@@ -1,7 +1,8 @@
 import type { ReportInfo, Section } from '../docx/parseDocx'
 import type { OcrSummary, ReadOptions, ReadProgress } from '../extract'
 import { parsePdfLayout, type HLine, type PageLayout, type TextBox, type VLine } from './layout'
-import { normalizeOcrCellText } from './ocrImage'
+import { areaCodes, normalizeOcrCellText } from './ocrImage'
+import { headLength, restoreHeadings } from './ocrHeadings'
 import type { OcrPageContext, OcrPageResult, OcrRenderablePage } from './ocrPdf'
 
 type Matrix = [number, number, number, number, number, number]
@@ -661,6 +662,15 @@ export function normalizeOcrSections(sections: Section[]): void {
       }
     }
   }
+  restoreHeadings(sections)
+  // "KVII" is area 11 only in a column that writes its areas with digits
+  const tables = sections.flatMap((s) => s.tables)
+  const lists = tables.map((t) => {
+    const head = headLength(t)
+    return { rows: t.slice(head), keys: (t[0] ?? []).map((_, i) => `${i}|${t.slice(0, head).map((r) => r[i]).join('|')}`) }
+  })
+  const columns = new Set(lists.flatMap(({ rows, keys }) => rows.flatMap((row) => row.flatMap((c, i) => (/^KV\d\d$/.test(c.trim()) ? [keys[i]] : [])))))
+  if (columns.size) for (const { rows, keys } of lists) for (const row of rows) row.forEach((c, i) => { if (columns.has(keys[i])) row[i] = areaCodes(c, true) })
 }
 
 async function parsePages(

@@ -168,18 +168,22 @@ export function CorrectionDialog({
   )
 }
 
-function JudgeDialogBody({ fixes, onApply, onClose }: { fixes: JudgeFix[]; onApply: (selected: JudgeFix[]) => void; onClose: () => void }) {
-  const [selected, setSelected] = useState(() => fixes.map((f) => f.marksOnly))
+function JudgeDialogBody({ fixes, values, onApply, onClose }: { fixes: JudgeFix[]; values?: boolean; onApply: (selected: JudgeFix[]) => void; onClose: () => void }) {
+  const [selected, setSelected] = useState(() => fixes.map((f) => f.marksOnly && !f.person))
   const chosen = fixes.filter((_, i) => selected[i])
   return (
     <div className="cell-dialog-body">
       <header className="cell-dialog-head">
-        <h3 id="review-dialog-title">Tên thẩm phán có thể đọc sai</h3>
+        <h3 id="review-dialog-title">{values ? 'Ô có thể đọc sai' : 'Tên thẩm phán có thể đọc sai'}</h3>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Đóng hộp duyệt tên">
           <CloseIcon />
         </button>
       </header>
-      <p className="muted">So với bản gốc trước khi sửa. Bỏ chọn nếu đó là một người khác chưa có trong danh sách tên.</p>
+      <p className="muted">
+        {values
+          ? 'So với bản gốc trước khi sửa. Cùng cột có nhiều ô ghi gần giống hệt. Tên người và chỗ khác cả chữ cái chưa được chọn sẵn.'
+          : 'So với bản gốc trước khi sửa. Bỏ chọn nếu đó là một người khác chưa có trong danh sách tên.'}
+      </p>
       <div className="scroll">
         <table>
           <tbody>
@@ -191,7 +195,7 @@ function JudgeDialogBody({ fixes, onApply, onClose }: { fixes: JudgeFix[]; onApp
               <td>Số hồ sơ</td>
             </tr>
             {fixes.map((f, i) => (
-              <tr key={f.from}>
+              <tr key={i}>
                 <td>
                   <input
                     type="checkbox"
@@ -202,7 +206,7 @@ function JudgeDialogBody({ fixes, onApply, onClose }: { fixes: JudgeFix[]; onApp
                 </td>
                 <td className="review-diff-before">{f.from}</td>
                 <td className="review-diff-after">{f.to}</td>
-                <td>{f.marksOnly ? 'Dấu' : 'Một chữ cái'}</td>
+                <td>{f.marksOnly ? 'Dấu' : values ? 'Chữ cái' : 'Một chữ cái'}</td>
                 <td>{f.cells.length || 'Tên đầu báo cáo'}</td>
               </tr>
             ))}
@@ -215,7 +219,7 @@ function JudgeDialogBody({ fixes, onApply, onClose }: { fixes: JudgeFix[]; onApp
         </button>
         <div className="cell-dialog-btns">
           <button type="button" disabled={!chosen.length} onClick={() => onApply(chosen)}>
-            Sửa {chosen.length} tên đã chọn
+            Sửa {chosen.length} {values ? 'chỗ' : 'tên'} đã chọn
           </button>
         </div>
       </div>
@@ -223,10 +227,11 @@ function JudgeDialogBody({ fixes, onApply, onClose }: { fixes: JudgeFix[]; onApp
   )
 }
 
-export function JudgeDialog({ fixes, onApply, onClose }: { fixes: JudgeFix[] | null; onApply: (selected: JudgeFix[]) => void; onClose: () => void }) {
+/** `values`: texts that a column repeats, not judge names. */
+export function JudgeDialog({ fixes, values, onApply, onClose }: { fixes: JudgeFix[] | null; values?: boolean; onApply: (selected: JudgeFix[]) => void; onClose: () => void }) {
   return (
     <ReviewDialog open={Boolean(fixes)} onClose={onClose}>
-      {fixes && <JudgeDialogBody fixes={fixes} onApply={onApply} onClose={onClose} />}
+      {fixes && <JudgeDialogBody fixes={fixes} values={values} onApply={onApply} onClose={onClose} />}
     </ReviewDialog>
   )
 }

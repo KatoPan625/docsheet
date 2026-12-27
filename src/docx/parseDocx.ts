@@ -382,6 +382,37 @@ function assignJudges(source: Item[]): Item[] {
   return out
 }
 
+const APPENDIX = /^phu luc (?:so )?(\d{1,3}|[ivxl]+)(?![\p{L}\p{N}])[\s.:–—-]*/u
+
+/** "PHỤ LỤC 01 - Sở A", "PHỤ LỤC 02 - Sở B" close above their tables: each is a section, though its table repeats the header.
+ * A single appendix keeps the title of its list. */
+function appendixTitles(items: Item[]): Map<Item, string> {
+  const found: { item: Item; no: string; name: string; scan: boolean }[] = []
+  items.forEach((item, i) => {
+    if (item.kind !== 'p' || item.text.length > 150) return
+    const text = item.text.normalize('NFC').replace(/\s+/g, ' ').trim()
+    const m = APPENDIX.exec(fold(text))
+    if (!m) return
+    const near = items.slice(i + 1).filter((x) => x.kind !== 'p' || x.text).slice(0, 5)
+    const t = near.findIndex((x) => x.kind !== 'p')
+    const table = near[t]
+    const lines = near.slice(0, Math.max(t, 0)).map((x) => (x.kind === 'p' ? x.text.trim() : ''))
+    if (table?.kind !== 't' || lines.some((l) => APPENDIX.test(fold(l)))) return
+    const own = text.slice(m[0].length)
+    const name = /\p{L}/u.test(own) && !/^\W*(?:ban hanh |kem )/.test(fold(own)) ? '' : lines.find((l) => l.length <= 120 && isSectionRow(l))
+    found.push({ item, no: m[1], name: name === undefined ? text : name ? `${text.slice(0, m[0].length).replace(/[\s.:–—-]+$/, '')} - ${name}` : text, scan: !!table.confs })
+  })
+  // the title repeated on every page of the appendix
+  const titles = found.filter((a, i) => a.no !== found[i - 1]?.no)
+  if (titles.length < 2) return new Map()
+  // a scan reads "327" between 31 and 33
+  titles.forEach((a, i) => {
+    const [before, after] = [Number(titles[i - 1]?.no), Number(titles[i + 1]?.no)]
+    if (a.scan && /^\d+$/.test(a.no) && after === before + 2 && Number(a.no) !== before + 1) a.name = a.name.replace(/\d+/, String(before + 1).padStart(2, '0'))
+  })
+  return new Map(titles.map((a) => [a.item, a.name]))
+}
+
 /** Group extracted blocks/items into sections, splitting merged section rows and joining page-split tables. */
 export function buildSections(source: Item[]): Section[] {
   const items = assignJudges(source)
@@ -390,6 +421,7 @@ export function buildSections(source: Item[]): Section[] {
   let lastPara = ''
   let listTitle = '' // the last title-like line since the previous table, for lists above the first heading
   const hasHeadings = items.some((i) => i.kind === 'h')
+  const appendices = appendixTitles(items)
   // A scan without headings stays one list: its page title is misread in another way on each page.
   let aboveHeadings = hasHeadings || !items.some((i) => i.kind === 't' && i.confs)
   const open = (title: string, level = 0) => {
@@ -402,8 +434,10 @@ export function buildSections(source: Item[]): Section[] {
     return section.confs[index]
   }
   let pendingHeader: Table | undefined
+  let named = false // an appendix has opened the section of the next table
   const addTable = (t: Table, c?: TableConfs, minRows = 2, inSection = false) => {
     const prev = current?.tables.at(-1)
+    if (named) inSection = true
     // numbered from 1 again: another list, not the next page of the previous one
     const restarts = aboveHeadings && !inSection && /^0*1\.?$/.test(t.find(numbered)?.[0].trim() ?? '')
     // table split across pages: no header, first cell is a row number, same width → continue previous
@@ -426,6 +460,7 @@ export function buildSections(source: Item[]): Section[] {
       if (hasHeadings || (!isListHeader(t[0]) && !t.some(numbered) && isLayoutTable(t))) return // letterhead (cơ quan / quốc hiệu)
       open(listTitle || (lastPara.length <= 120 ? lastPara : ''))
     }
+    named = false
     current!.tables.push(t.slice())
     if (c) tableConfs(current!, current!.tables.length - 1).push(...c)
   }
@@ -434,10 +469,20 @@ export function buildSections(source: Item[]): Section[] {
     if (it.kind === 'h') {
       pendingHeader = undefined
       aboveHeadings = false
+      named = false
       open(it.h.title, it.h.level)
       continue
     }
     if (it.kind === 'p') {
+      const appendix = appendices.get(it)
+      if (appendix) {
+        pendingHeader = undefined
+        listTitle = ''
+        lastPara = appendix
+        named = true
+        open(appendix)
+        continue
+      }
       if (it.text) lastPara = it.text
       if (it.text.length <= 120 && (isSectionRow(it.text) || LETTER.test(it.text))) listTitle = it.text
       continue

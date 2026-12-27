@@ -12,6 +12,8 @@ export interface JudgeFix {
   /** same letters, only tone marks differ: a likely misreading. Otherwise one letter differs. */
   marksOnly: boolean
   cells: Pick<SimilarMatch, 'origin' | 'col' | 'after'>[]
+  /** a person: another mark can be another name, so the user ticks it */
+  person?: boolean
   files: number[] // files whose header line ("Họ và tên Thẩm phán: …") has this name
 }
 
