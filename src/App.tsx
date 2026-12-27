@@ -29,6 +29,7 @@ import type { CollectedFile } from './search/searchFiles'
 import { WordTab } from './pdftools/WordTab'
 import { SearchablePdfTab } from './pdftools/SearchablePdfTab'
 import { Home } from './Home'
+import { NewVersion } from './NewVersion'
 import { type TaskId } from './tasks'
 import { useInitialFiles } from './useInitialFiles'
 
@@ -805,6 +806,7 @@ export default function App() {
             </button>
           )}
         </header>
+        <NewVersion />
         <div hidden={task !== null}>
           {openRuns.length > 0 && (
             <nav className="open-tasks content-narrow" aria-label="Việc đang mở">

@@ -166,7 +166,7 @@ Thả file PDF, bấm **Tách, gộp, xoay trang**, gõ khoảng trang như `1-3
 
 Mở trang bằng Chrome hoặc Edge, bấm biểu tượng cài đặt ở thanh địa chỉ. Để nhận dạng chữ được cả khi mất mạng, hãy đọc thử một ảnh lúc còn mạng. Đẩy lên Google Sheet luôn cần mạng.
 
-Khi có bản mới, hãy đóng hết các tab DocSheet rồi mở lại.
+Tab mở từ trước vẫn chạy bản cũ. Khi trang báo **DocSheet đã có bản mới**, hãy tải kết quả đang làm về máy rồi bấm **Tải lại trang**. Nếu ảnh hoặc file vẫn đọc sai như trước, hãy đóng hết các tab DocSheet rồi mở lại.
 
 ## Để nhận dạng chữ chính xác hơn
 
