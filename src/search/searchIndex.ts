@@ -1,4 +1,4 @@
-import { fold, isColumnNumbers, isSectionRow, judgeOf, listHeaderIndex, onlyText, sectionParts, type Item, type Section, type Table } from '../docx/parseDocx'
+import { firstDataRow, fold, isColumnNumbers, isSectionRow, judgeOf, listHeaderIndex, onlyText, sectionParts, type Item, type Section, type Table } from '../docx/parseDocx'
 import { headerCount } from '../excel/xlsx'
 import { COURT_REPORT, detectRoles, type Template } from '../report/template'
 
@@ -248,6 +248,8 @@ function findRangesInCell(text: string, terms: QueryTerm[]): TextRange[] {
 
 const cleanTitle = (s: string) => s.replace(/\s+/g, ' ').replace(/[\s:]+$/, '').trim()
 const isFilledRow = (row: string[]) => row.some((c) => c.trim())
+const tableWidth = (rows: Table) => rows.reduce((width, row) => Math.max(width, row.length), 0)
+const searchHeaderCount = (rows: Table) => firstDataRow(rows, headerCount(rows), 1)
 
 function buildColHeaders(headerRows: string[][], width: number): string[] {
   if (!headerRows.length) return Array.from({ length: width }, (_, c) => `Cột ${c + 1}`)
@@ -430,7 +432,7 @@ export function indexFile(
       flushPara()
       const rows = item.rows
       if (!rows.length) continue
-      const width = Math.max(0, ...rows.map((r) => r.length))
+      const width = tableWidth(rows)
       if (!width) continue
 
       const parts = sectionParts(item)
@@ -454,7 +456,7 @@ export function indexFile(
       if (continuesPrev && lastTableMeta) {
         addTableRows(rows, lastTableMeta.rawHeader, lastTableMeta.colHeaders, lastTableMeta.sttCol, lastTableMeta.caseNoCol, currentSection)
       } else {
-        let hCount = Math.max(1, Math.min(rows.length, item.headerCount ?? headerCount(rows)))
+        let hCount = Math.max(0, Math.min(rows.length, item.headerCount ?? searchHeaderCount(rows)))
         if (hCount < rows.length && isColumnNumbers(rows[hCount])) hCount++
         const headerRows = rows.slice(0, hCount)
         const meta = prepareTableMeta(headerRows, width)
@@ -497,9 +499,9 @@ export function indexFile(
 
         const sliced = rawRows.slice(start)
         const group = sliced.findIndex((r, i) => i > 0 && judgeOf(onlyText(r)))
-        const hCount = Math.max(1, Math.min(group > 0 ? group : sliced.length, headerCount(sliced)))
+        const hCount = Math.min(group > 0 ? group : sliced.length, searchHeaderCount(sliced))
         const normalized = exported ? dedupeMergedExcelHeader(sliced, hCount) : sliced
-        const width = Math.max(0, ...normalized.map((r) => r.length))
+        const width = tableWidth(normalized)
         if (!width) continue
         const headerRows = normalized.slice(0, hCount)
         const meta = prepareTableMeta(headerRows, width)

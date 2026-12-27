@@ -31,3 +31,33 @@ it('round trips three statistics tables before a merged list and an empty sectio
   expect(xml).toContain('<w:vMerge w:val="restart"/>')
   expect(xml).not.toContain('Ghi chú riêng')
 })
+
+it('keeps a wide form within the 63 columns that Word opens', async () => {
+  const wide = (used: number) => Array.from({ length: 78 }, (_, c) => (c < used ? `C${c}` : ''))
+  const sheet = (used: number) => ({ name: 'Biểu mẫu', rows: [wide(used), wide(used)], headerRows: [0] })
+  const xml = await (await JSZip.loadAsync(await (await reportToDocx('Mẫu', [sheet(16)])).arrayBuffer())).file('word/document.xml')!.async('string')
+  expect(xml.match(/<w:gridCol /g)).toHaveLength(16)
+  await expect(reportToDocx('Mẫu', [sheet(70)])).rejects.toThrow('tối đa 63 cột')
+  // a short first heading line does not decide which columns are used
+  const gap = Array<string>(61).fill('')
+  const ragged = { name: 'Biểu mẫu', headerRows: [0, 1], rows: [['STT', 'Thông tin'], ['', 'Tên', ...gap, 'Số thụ lý'], ['1', 'Mẫu A', ...gap, '42/2026/TLST-DS']] }
+  const text = await (await JSZip.loadAsync(await (await reportToDocx('Mẫu', [ragged])).arrayBuffer())).file('word/document.xml')!.async('string')
+  expect(text).toContain('42/2026/TLST-DS')
+})
+
+it('writes a merged title row once, but keeps the equal cells of a case', async () => {
+  const title = 'Nhiệm vụ đã có trong kế hoạch'
+  const place = 'Phường Mẫu, Thành phố Mẫu'
+  const sheet = { name: 'Biểu', headerRows: [0], rows: [
+    ['STT', 'Họ tên', 'Nơi sinh', 'Quê quán', 'Nơi ở'],
+    ['I', title, title, title, title],
+    ['1', 'Trần Thị Mẫu', place, place, place],
+    ['Công tác văn phòng', '', '', '', ''],
+    ['2', place, place, place, place],
+    ['21/2026/TLST-DS', '', '', '', ''],
+  ] }
+  const xml = await (await JSZip.loadAsync(await (await reportToDocx('Mẫu', [sheet])).arrayBuffer())).file('word/document.xml')!.async('string')
+  expect(xml.split(title)).toHaveLength(2)
+  expect(xml.split(place)).toHaveLength(8)
+  expect(xml.match(/<w:gridSpan w:val="\d"\/>/g)).toEqual(['<w:gridSpan w:val="4"/>', '<w:gridSpan w:val="5"/>'])
+})

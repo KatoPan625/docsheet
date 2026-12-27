@@ -517,6 +517,7 @@ async function readPages(
       if (e?.name === 'PasswordException' || /password/i.test(e?.message ?? '')) {
         throw new Error('PDF có mật khẩu, hãy bỏ mật khẩu rồi thử lại')
       }
+      if (e?.name === 'InvalidPDFException') throw new Error('Không đọc được file PDF. File có thể bị hỏng.', { cause: err })
       throw err
     }
 
@@ -606,7 +607,7 @@ async function readPages(
               fileName: fileName ?? 'PDF',
               onProgress: opts.onProgress,
             })
-            return { layout: ocrRes.layout, ocr: { confSum: ocrRes.confSum, confCount: ocrRes.confCount } }
+            return { layout: { ...ocrRes.layout, fromOcr: true }, ocr: { confSum: ocrRes.confSum, confCount: ocrRes.confCount } }
           }
           if (opts?.ocr === false) {
             return { layout: { width: viewport.width, height: viewport.height, items, hLines, vLines }, unread: true }
@@ -673,9 +674,10 @@ async function parsePages(
     stage: 'parsing',
     detail: 'Đang dựng bảng…',
   } satisfies ReadProgress)
-  const parsed = parsePdfLayout(pages, fileName)
+  const mixed = !!ocr && ocr.pagesOcred < pages.length
+  const parsed = parsePdfLayout(pages, fileName, mixed)
   if (!ocr) return parsed
-  normalizeOcrSections(parsed.sections)
+  if (!mixed) normalizeOcrSections(parsed.sections)
   return { ...parsed, ocr }
 }
 

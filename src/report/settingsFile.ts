@@ -39,6 +39,6 @@ export function mergeLists({ judges, corrections }: Settings): { judges: number;
   const rules = loadRememberedRules()
   const nextNames = parseJudgeNames([...names, ...judges].join('\n'))
   saveJudgeNames(nextNames)
-  const nextRules = saveRememberedRules([...corrections, ...rules])
+  const nextRules = saveRememberedRules([...corrections, ...rules], undefined, true)
   return { judges: nextNames.length - names.length, corrections: nextRules.length - rules.length }
 }

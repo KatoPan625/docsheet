@@ -33,27 +33,31 @@ export function normalizeKey(s: string, stripAccents = false): string {
 function keyed(side: CompareSide, stripAccents: boolean) {
   const rows = side.table.slice(side.headerRow + 1)
   const map = new Map<string, string[][]>()
+  const ordered: [string, string[]][] = []
   for (const r of rows) {
     const parts = side.keyCols.map((c) => normalizeKey(r[c] ?? '', stripAccents))
     if (parts.every((p) => !p)) continue // blank/separator rows
     const k = parts.join('\u0001')
-    map.set(k, [...(map.get(k) ?? []), r])
+    ordered.push([k, r])
+    const group = map.get(k)
+    if (group) group.push(r)
+    else map.set(k, [r])
   }
-  return map
+  return { map, ordered }
 }
 
 export function compare(a: CompareSide, b: CompareSide, stripAccents = false): CompareResult {
   if (a.keyCols.length !== b.keyCols.length || !a.keyCols.length)
     throw new Error('Hai bên phải chọn cùng số cột khóa (ít nhất 1)')
-  const ma = keyed(a, stripAccents)
-  const mb = keyed(b, stripAccents)
-  const only = (x: Map<string, string[][]>, y: Map<string, string[][]>) =>
-    [...x].filter(([k]) => !y.has(k)).flatMap(([, rows]) => rows)
+  const { map: ma, ordered: rowsA } = keyed(a, stripAccents)
+  const { map: mb, ordered: rowsB } = keyed(b, stripAccents)
+  const only = (rows: [string, string[]][], other: Map<string, string[][]>) =>
+    rows.filter(([k]) => !other.has(k)).map(([, row]) => row)
   const dups = (x: Map<string, string[][]>) => [...x.values()].filter((r) => r.length > 1).flat()
   return {
     header: { a: a.table[a.headerRow] ?? [], b: b.table[b.headerRow] ?? [] },
-    onlyA: only(ma, mb),
-    onlyB: only(mb, ma),
+    onlyA: only(rowsA, mb),
+    onlyB: only(rowsB, ma),
     dupA: dups(ma),
     dupB: dups(mb),
     matched: [...ma.keys()].filter((k) => mb.has(k)).length,

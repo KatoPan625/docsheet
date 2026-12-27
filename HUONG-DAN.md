@@ -30,10 +30,13 @@ Cột đầu là tên việc cần bấm sau khi thả file.
 
 | Việc | Chức năng | Cách dùng | Kết quả |
 |---|---|---|---|
-| Chuyển sang Excel | Chuyển bảng Word, PDF sang Excel | Thả file `.docx`, `.pdf` (kể cả bản scan), bấm **Tải Excel** | `.xlsx`, mỗi mục một sheet, có sheet Thống kê |
+| Chuyển sang Excel | Chuyển bảng Word, PDF sang Excel | Thả file `.docx`, `.pdf` (kể cả bản scan), bấm **Tải Excel** | `.xlsx`, mỗi mục một sheet; danh sách án có thêm sheet Thống kê |
+| Chuyển sang Excel | Danh sách khác, không phải án (nhân sự, tiêu chí, bảng hỏi đáp) | Thả file, bấm **Tải Excel** hoặc **Đẩy lên Google Sheet** | Mỗi bảng một sheet, giữ STT như trong file; gộp nhiều file thì STT được đếm tiếp. Không có bộ lọc án và sheet Thống kê |
 | Chuyển sang Excel | Gộp nhiều báo cáo | Thả nhiều file cùng lúc, gồm cả `.xlsx` cũ | Các mục cùng tên gộp vào một sheet, STT đánh lại |
 | Chuyển sang Excel | Danh sách chia theo thẩm phán | Tự nhận các dòng **THẨM PHÁN …** xen giữa bảng | Một sheet duy nhất, có thêm cột Thẩm phán để lọc và thống kê |
 | Chuyển sang Excel | Dùng ngay trong Excel | Tự có trong file tải về | Dòng tiêu đề đứng yên khi cuộn, có nút lọc ở mỗi cột, in vừa khổ A4 ngang |
+| Chuyển sang Excel | Xem dòng bị để ngoài | Mở mục **Dòng không đưa vào sheet** (chỉ hiện khi có) | Ghi chú, dòng tổng, chữ ký nằm cùng bảng với danh sách. Nếu thấy hồ sơ ở đây thì xem lại file gốc |
+| Chuyển sang Excel | Excel ghi một hồ sơ trên nhiều dòng | Tự nhận khi các dòng dưới để trống STT và số thụ lý | Gộp thành một dòng khi các dòng chỉ khác phần đương sự (tên, năm sinh, địa chỉ, hình phạt…). Mỗi đương sự giữ một hàng trong ô, ngang nhau ở các cột. Khác thẩm phán, loại án, ngày, số hoặc nội dung khác thì vẫn là hồ sơ riêng |
 | Chuyển sang Excel | Lọc và sắp xếp | Chọn Thẩm phán, Loại án, Năm thụ lý hoặc Sắp xếp trước khi tải | File chỉ gồm hồ sơ đang hiển thị |
 | Chuyển sang Excel | Kiểm tra dữ liệu | Mở mục **Kiểm tra dữ liệu** | Danh sách ô thiếu số thụ lý, ngày sai, trùng số, OCR kém chắc chắn |
 | Chuyển sang Excel; Đọc ảnh chụp | Sửa ô kèm ảnh gốc | Bấm vào một ô hoặc một dòng lỗi, sửa, bấm **Lưu và xem ô tiếp** | Báo cáo và thống kê tính lại ngay |
@@ -47,7 +50,7 @@ Cột đầu là tên việc cần bấm sau khi thả file.
 | Chuyển sang Word, Markdown | Chuyển PDF sang Word | Thả file `.pdf` (kể cả bản scan), bấm **PDF sang Word** | `.docx` sửa được, có đoạn văn và bảng thật |
 | Chuyển sang Excel | Đẩy lên Google Sheet | Bấm **Đẩy lên Google Sheet**, đăng nhập Google | Một Google Sheet mới trong Drive của bạn. Sửa hay thêm file sau đó thì phải đẩy lại; link **Mở bản đã đẩy trước đó** chỉ mở bản cũ |
 | Chuyển sang Excel; Đọc ảnh chụp | Cảnh báo quá hạn | Mở **Mẫu báo cáo**, thêm thời hạn cho từng loại án ở **Hạn xử lý**, bấm **Lưu** | Số hồ sơ quá hạn, sắp đến hạn và ô được tô màu |
-| Chuyển sang Excel; Đọc ảnh chụp | Báo cáo Word | Bấm **Tải báo cáo Word** | `.docx` khổ ngang gồm bảng thống kê và danh sách từng mục |
+| Chuyển sang Excel; Đọc ảnh chụp | Báo cáo Word | Bấm **Tải báo cáo Word** | `.docx` khổ ngang gồm bảng thống kê và danh sách từng mục. Word chỉ mở được bảng tối đa 63 cột: bảng rộng hơn được bỏ cột trống, nếu vẫn quá thì dùng **Tải Excel** |
 | Chuyển sang Excel; Đọc ảnh chụp | Mẫu báo cáo riêng | Mở mục **Mẫu báo cáo**, sửa từ khóa tìm cột và mã loại án, bấm **Lưu** | Áp dụng cho các báo cáo trên máy này; xuất và nhập được `.json` |
 | So sánh hai danh sách | So hai danh sách | Thả hai file, chọn cột khóa, bấm **So sánh** | Người khớp, thiếu, trùng ở mỗi bên |
 | So sánh hai kỳ báo cáo | So hai kỳ | Thả hai file; ngược kỳ thì bấm **Đổi chỗ hai kỳ**; kỳ có nhiều file thì thêm vào từng bên | Hồ sơ mới, không còn trong danh sách, chuyển mục, đổi thẩm phán |
@@ -94,7 +97,7 @@ File scan chưa được đọc ngay vì chậm: bấm **Đọc bản scan (ch�
 
 ### Đọc ảnh chụp bằng điện thoại
 
-1. Thả ảnh, bấm **Đọc ảnh chụp**. Dòng dưới tên ảnh cho biết **Đã nắn thẳng** hay **Giữ nguyên ảnh**, và ảnh nhỏ bên trái là kết quả sau khi cắt.
+1. Thả ảnh, bấm **Đọc ảnh chụp**. Dòng dưới tên ảnh cho biết **Đã nắn thẳng** hay **Giữ nguyên ảnh**, và ảnh nhỏ bên trái là kết quả sau khi cắt. Ảnh hỏng được ghi rõ **Không đọc được ảnh này**: **Đọc chữ** và **Tải PDF** bỏ qua ảnh đó, còn **Lấy bảng ra Excel** yêu cầu chụp lại hoặc bỏ ảnh đó trước, để không nối nhầm hồ sơ của hai trang.
 2. Nếu cắt sai hoặc máy không tìm thấy tờ giấy, bấm **Chỉnh góc**, kéo bốn điểm vào bốn góc giấy rồi bấm **Xong**. Bấm **Dùng cả ảnh** nếu không muốn cắt.
 3. Bấm **Đọc chữ**, **Lấy bảng ra Excel** hoặc **Tải PDF**. Cả ba đều dùng ảnh đã nắn.
 
@@ -103,7 +106,7 @@ Nên chụp cho thấy đủ bốn mép giấy trên nền khác màu giấy, gi
 ### Làm dở, hôm sau làm tiếp
 
 1. Trong **Chuyển sang Excel**, đánh dấu **Lưu phiên trên máy này** và đợi dòng **Đã lưu lúc**.
-2. Lần sau mở trang trên cùng máy, cùng trình duyệt, bấm **Mở lại**.
+2. Lần sau mở trang trên cùng máy, cùng trình duyệt, bấm **Mở lại** ở đầu trang.
 
 File và phần đã sửa nằm trong trình duyệt của máy đó, tự xóa sau 7 ngày. Bỏ đánh dấu hoặc bấm **Xóa** là xóa ngay. Đừng bật trên máy dùng chung. Việc **Đọc ảnh chụp** chưa lưu phiên được.
 
@@ -176,5 +179,8 @@ Khi có bản mới, hãy đóng hết các tab DocSheet rồi mở lại.
 - File Word chuyển từ PDF giữ chữ, bảng và bố cục chính; hình ảnh, con dấu, chữ ký, màu và phông gốc không được giữ. Bản scan phải soát lại chữ.
 - Chữ viết tay, ảnh mờ, bản scan nhiều đốm đọc kém.
 - Chữ ký số, mục lục và biểu mẫu của PDF gốc có thể mất sau khi tách hoặc gộp. Thêm lớp chữ cho PDF scan cũng làm chữ ký số không còn hợp lệ.
+- Mỗi ô tối đa 32.767 ký tự khi tải Excel, 50.000 ký tự khi đẩy lên Google Sheet; mỗi Google Sheet tối đa 10 triệu ô. Vượt mức thì trang báo rõ ô nào, không tự cắt bớt.
+- Mất mạng giữa lúc đẩy lên Google Sheet thì link có tên **Mở bản chưa đủ dữ liệu**: hãy xóa bản đó rồi đẩy lại.
 - So sánh hai kỳ dựa vào số thụ lý, nên báo cáo phải có cột này. Đổi thẩm phán chỉ được báo khi cả hai kỳ đều ghi tên một thẩm phán cho hồ sơ đó; với bản scan, tên đọc sai dấu cũng có thể bị báo là đổi.
+- File có cả danh sách án và danh sách khác (nhân sự, bảng tổng hợp) thì chỉ danh sách án được tính vào tổng số hồ sơ. Danh sách không tính được ghi tên cạnh dòng **Hiển thị … hồ sơ**: nếu đó thật ra là danh sách án, hãy cộng thêm số dòng ghi ở đó.
 - Cảnh báo thiếu hồ sơ dựa vào STT trong file gốc, nên không phát hiện được khi hồ sơ cuối danh sách bị mất. Hãy so tổng số hồ sơ với bản gốc.

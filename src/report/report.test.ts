@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { reportInfo } from '../docx/parseDocx'
 import { editCell } from '../merge/edit'
 import { groupFiles } from '../merge/merge'
-import { badDates, buildReport, unslashedDates, type View } from './report'
+import { badDates, buildReport, caseKey, unslashedDates, type View } from './report'
 import { caseTypeCode, detectRoles } from './template'
 
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
@@ -204,4 +204,97 @@ it('warns on unconfirmed OCR cells with missing date slashes and never mutates c
   expect(afterSlashWarns.map((i) => `${i.stt}|${i.msg}`)).toEqual([
     '3|Ngày có thể thiếu dấu gạch: 05/022025',
   ])
+})
+
+it('has no case statistics for a list of something else', () => {
+  const build = (header: string[]) =>
+    buildReport(groupFiles([{ name: 'a.docx', sections: [{ title: 'Mục', tables: [[header, ['1', 'Nguyễn Văn Mẫu', 'Thư ký']]] }] }]).groups, view)
+  const people = build(['STT', 'Họ và tên', 'Chức vụ'])
+  expect([people.cases, people.info, people.sheets.map((s) => s.name)]).toEqual([false, false, ['1. Mục']])
+  expect(people.sheets[0].cells?.[3][0]).toMatchObject({ col: 0 }) // its own STT can be edited
+  const cases = build(['STT', 'Đương sự', 'Loại án'])
+  expect([cases.cases, cases.sheets.length]).toEqual([true, 2])
+})
+
+it('checks years only where they are dates of a case', () => {
+  const issues = (header: string[], row: string[]) =>
+    buildReport(groupFiles([{ name: 'a.docx', sections: [{ title: 'Mẫu', tables: [[header, row]] }] }]).groups, view).issues.map((i) => i.msg)
+  expect(issues(['STT', 'Họ và tên', 'Ngày sinh'], ['1', 'Nguyễn Văn Mẫu', '01/01/1970'])).toEqual([])
+  expect(issues(['STT', 'Họ và tên', 'Ngày sinh'], ['1', 'Nguyễn Văn Mẫu', '31/02/1970'])).toEqual(['Ngày không hợp lệ: 31/02/1970'])
+  expect(issues(['STT', 'Số thụ lý', 'Đương sự'], ['1', '12/2025/TLST-DS ngày 01/02/1925', 'Trần Thị Thử, sinh ngày 01/01/1960'])).toEqual(['Ngày không hợp lệ: 01/02/1925'])
+})
+
+it('counts only the cases when a list of people is opened with them', () => {
+  const people = { name: 'nguoi.docx', sections: [{ title: 'Nhân sự', tables: [[['STT', 'Họ và tên'], ['1', 'Phạm Mẫu'], ['2', 'Võ Mẫu']]] }] }
+  const r = buildReport([...groups, ...groupFiles([people]).groups], view)
+  expect(r).toMatchObject({ shown: 4, total: 4, options: { judges: ['Lê Bình', 'Trần An'] } })
+  expect(r.sheets.map((s) => s.name)).toEqual(['1. Giải quyết', '2. Tạm đình chỉ', '3. Nhân sự', 'Thống kê'])
+  expect(r.sheets.at(-1)!.rows[2]).toEqual(['Thẩm phán', '1. Giải quyết', '2. Tạm đình chỉ', 'Tổng'])
+})
+
+it('counts a case list whose number heading it does not know', () => {
+  const list = (title: string, heading: string, row: string[]) => ({ title, tables: [[['STT', heading, 'Đương sự'], row]] })
+  const r = buildReport(groupFiles([{ name: 'a.docx', sections: [list('DS', 'Số thụ lý', ['1', '21/2026/TLST-DS', 'Mẫu']), list('HS', 'Số TL', ['2', '22/2026/TLST-HS', 'Thử']), list('HC', 'Số TL', ['3', '7', 'Giả']), { title: 'Khác', tables: [[['STT', 'Số', 'Tội danh'], ['4', '8/2026/tlst-hs', 'Mẫu']]] }] }]).groups, view)
+  expect(r).toMatchObject({ shown: 4, total: 4 })
+})
+
+it('reads the same number and date with or without spaces', () => {
+  expect(caseKey('7 ngày 12 / 03 / 2026')).toBe(caseKey('7 ngày 12/3/2026'))
+  expect(caseKey('7ngày12/3/2026')).toBe(caseKey('7 ngày 12/3/2026'))
+  expect(caseKey('1 ngày 12/3/2026')).not.toBe(caseKey('11 ngày 2/3/2026'))
+})
+
+it('counts a case list known only by its party headings', () => {
+  const list = (title: string, ...tables: string[][]) => ({ title, tables: [tables] })
+  const main = list('Án dân sự', ['STT', 'Số thụ lý', 'Đương sự'], ['1', '24/2026/TLST-DS', 'Mẫu A'])
+  const total = (other: { title: string; tables: string[][][] }) => buildReport(groupFiles([{ name: 'a.xlsx', sections: [main, other] }]).groups, { judges: [], caseTypes: [], years: [], sort: 'original', infoCols: false }).total
+  expect(total(list('Sheet2', ['STT', 'Số hồ sơ', 'Người khởi kiện', 'Người bị kiện'], ['1', '51/2026', 'Mẫu B', 'Mẫu C']))).toBe(2)
+  expect(total(list('Sheet2', ['STT', 'Số hồ sơ', 'Vụ việc'], ['1', '22/2026', 'Mẫu B']))).toBe(2)
+  expect(total(list('Sheet2', ['STT', 'Tội danh', 'Tổng số'], ['1', 'Trộm cắp', '12']))).toBe(1)
+  expect(total(list('Sheet2', ['STT', 'Số BA', 'Ngày xử', 'Tranh chấp'], ['1', '42', '18/3/2026', 'Vay tài sản']))).toBe(2)
+  expect(total(list('Sheet2', ['STT', 'Số hồ sơ', 'Quan hệ pháp luật'], ['1', '23/DS', 'Hợp đồng vay']))).toBe(2)
+  expect(total(list('Án đưa ra xét xử', ['STT', 'Số hồ sơ', 'Ngày xét xử', 'Nội dung'], ['1', '52/DS', '20/04/2026', 'Vay tài sản']))).toBe(2)
+  expect(total(list('Lịch xét xử', ['STT', 'Ngày xét xử', 'Vụ kiện', 'Phòng xử'], ['1', '11/12/2026', 'Mẫu B - Mẫu C', '2']))).toBe(2)
+  expect(total(list('Sheet2', ['STT', 'Số TLST', 'Họ tên'], ['1', '7', 'Mẫu B']))).toBe(2)
+  expect(total(list('Sheet2', ['STT', 'Số án', 'Họ tên'], ['1', '7', 'Mẫu B']))).toBe(2)
+  expect(total(list('Sheet2', ['STT', 'Số hồ sơ', 'Tranh chấp', 'Tổng số tiền'], ['1', '82/DS', 'Vay tài sản', '5000000']))).toBe(2)
+  expect(total(list('Sheet2', ['STT', 'Số quyết định', 'Nội dung'], ['1', '83/QĐST-HNGĐ', 'Công nhận thuận tình ly hôn']))).toBe(2)
+  expect(total(list('Sheet2', ['STT', 'Số quyết định', 'Ngày ban hành', 'Lý do đình chỉ'], ['1', '84/2026', '15/03/2026', 'Rút đơn']))).toBe(2)
+  expect(total(list('Sheet2', ['STT', 'Tranh chấp', 'Tổng số tiền'], ['1', 'Vay tài sản', '5000000']))).toBe(1)
+  expect(total(list('Sheet2', ['STT', 'Người nhận', 'Nội dung'], ['1', 'Mẫu A', 'Giao 83/QĐST-DS']))).toBe(1)
+  expect(total(list('Sheet2', ['STT', 'Số văn bản', 'Nội dung'], ['1', '12/KH-VKST', 'Kế hoạch mẫu']))).toBe(1)
+  // a list left out of the total is named, never dropped silently
+  expect(buildReport(groupFiles([{ name: 'a.xlsx', sections: [main, list('Cán bộ', ['STT', 'Họ tên'], ['1', 'Mẫu B'], ['2', 'Mẫu C'])] }]).groups, { judges: [], caseTypes: [], years: [], sort: 'original', infoCols: false }).uncounted).toEqual([{ name: '2. Cán bộ', rows: 2 }])
+  // a score sheet names cases in its title only
+  expect(total(list('Xét xử các vụ án hình sự', ['STT', 'Công việc', 'Điểm'], ['1', 'Mẫu B', '10']))).toBe(1)
+  expect(total(list('Kết quả rà soát', ['STT', 'Nhóm vụ, việc', 'Tổng số'], ['1', 'Nhóm 1', '736']))).toBe(1)
+  expect(total(list('Cán bộ Tòa án', ['STT', 'Họ tên', 'Chức vụ'], ['1', 'Mẫu B', 'Thư ký']))).toBe(1)
+})
+
+it('takes a year that a narrow cell cut as the same year', () => {
+  expect(caseKey('9045| 10/10/202 6')).toBe(caseKey('9045 ngày 10/10/2026'))
+  expect(caseKey('12/3/2026 5')).not.toBe(caseKey('12/3/2026'))
+  expect(caseKey('1 12/3/20 26')).toBe(caseKey('1 12/3/2026'))
+  expect(caseKey('1 12/3/20 26')).not.toBe(caseKey('11 2/3/20 26'))
+  expect(caseKey('12/3/20 26/4/21')).not.toBe(caseKey('12/3/2026/4/21'))
+  expect(caseKey('7/202 6/TLST-DS')).toBe(caseKey('7/2026/TLST-DS'))
+  const { groups } = groupFiles([{ name: 'Mẫu.xlsx', sections: [{ title: 'Phụ lục', tables: [[['STT', 'Số thụ lý', 'Đương sự'], ['1', '9046 11/10/202 6', 'Mẫu A']]] }] }])
+  expect(buildReport(groups, view).options.years).toEqual(['2026'])
+})
+
+it('names at most five of the other places of a repeated case number', () => {
+  const rows = Array.from({ length: 40 }, (_, i) => [String(i + 1), '9/2026/TLST-DS', `Mẫu ${i + 1}`])
+  const { groups } = groupFiles([{ name: 'Mẫu.xlsx', sections: [{ title: 'Phụ lục', tables: [[['STT', 'Số thụ lý', 'Đương sự'], ...rows]] }] }])
+  const notes = buildReport(groups, view).sheets[0].marks!.map((m) => m.msg).filter((m) => m.startsWith('Trùng số'))
+  expect(notes).toHaveLength(40)
+  for (const note of [notes[0], notes[39]]) {
+    expect(note.split('; ')).toHaveLength(6)
+    expect(note).toContain('và 34 chỗ khác')
+  }
+})
+
+it('names a column once when its heading spans several lines', () => {
+  const table = [['STT', 'Số thụ lý', 'Kết quả'], ['STT', 'Số thụ lý', 'Tù'], ['1', '9/2026/TLST-HS ngày 31/02/2026', 'x']]
+  const { groups } = groupFiles([{ name: 'Mẫu.xlsx', sections: [{ title: 'Phụ lục', tables: [table] }] }])
+  expect(buildReport(groups, view).issues.map((i) => i.column)).toContain('Số thụ lý')
 })

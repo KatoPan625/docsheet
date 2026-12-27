@@ -89,6 +89,22 @@ describe('formatDocx', () => {
     const half = (body: string) => `<w:tc><w:tcPr><w:tcW w:w="4536" w:type="dxa"/></w:tcPr>${body}</w:tc>`
     const broken = await format(`<w:tbl><w:tblGrid><w:gridCol w:w="4032"/><w:gridCol w:w="5040"/></w:tblGrid><w:tr>${half(p('TÒA ÁN MẪU'))}${half(p('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</w:t><w:br/><w:t>Độc lập - Tự do - Hạnh phúc'))}</w:tr></w:tbl>`)
     expect(Array.from(broken.doc.getElementsByTagName('w:tcW'), (el) => el.getAttribute('w:w'))).toEqual(['3629', '5443'])
+    expect(broken.find('CỘNG HÒA').getElementsByTagName('w:b')).toHaveLength(1)
+
+    // a table narrower than the page: 60% would leave "NAM" alone on a second line in Word
+    const narrow = await format(`<w:tbl><w:tblGrid><w:gridCol w:w="4320"/><w:gridCol w:w="4320"/></w:tblGrid><w:tr>${half(p('TÒA ÁN MẪU'))}${half(p('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM'))}</w:tr></w:tbl>`)
+    const [left, right] = Array.from(narrow.doc.getElementsByTagName('w:tcW'), (el) => Number(el.getAttribute('w:w')))
+    expect(left + right).toBe(8640)
+    expect(right).toBeGreaterThanOrEqual(5031 + 216)
+
+    // in a narrow column both lines shrink together; the motto stays one size larger
+    const upper = await format(`<w:tbl><w:tblGrid><w:gridCol w:w="4320"/><w:gridCol w:w="4320"/></w:tblGrid><w:tr>${half(p('TÒA ÁN MẪU'))}${half(p('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</w:t></w:r><w:r><w:br/><w:t>Độc lập - Tự do - Hạnh phúc', '', '<w:sz w:val="28"/>'))}</w:tr></w:tbl>`)
+    expect(Array.from(upper.find('CỘNG HÒA').getElementsByTagName('w:r'), (r) => upper.get(r, 'sz'))).toEqual(['24', '26'])
+
+    // typed without a table
+    const plainText = await format(p('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</w:t><w:br/><w:t>Độc lập - Tự do - Hạnh phúc') + p('Nội dung.'))
+    const title = plainText.find('CỘNG HÒA')
+    expect([plainText.get(title, 'jc'), title.getElementsByTagName('w:b').length]).toEqual(['center', 1])
   })
 
   it('fits a table that is wider than the page', async () => {

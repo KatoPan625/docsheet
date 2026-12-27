@@ -40,6 +40,10 @@ it('tells bare numbers of different years apart by their date column', () => {
   expect(comparePeriods([g('05/01/2024')], [g('07/01/2025')])).toMatchObject({ kept: 0, added: [{ caseNo: '45' }], removed: [{ caseNo: '45' }] })
 })
 
+it('knows a case whose year a narrow cell cut', () => {
+  expect(comparePeriods([group('A', '7/202 6/TLST-DS')], [group('A', '7/2026/TLST-DS')])).toMatchObject({ kept: 1, added: [], removed: [] })
+})
+
 const judged = (title: string, file: string, ...rows: [string, string][]) => ({
   title, header: [['STT', 'Số thụ lý', 'THẨM PHÁN']],
   rows: rows.map(([n, judge], row) => ({ origin: { file: 0, section: 0, table: 0, row: row + 1 }, cells: ['1', n, judge], file, info: {} })),

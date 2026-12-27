@@ -297,6 +297,17 @@ describe('parsePdfLayout', () => {
     ])
   })
 
+  it('rejoins a year that a narrow cell cuts, but not a number on the next line', () => {
+    const cell = (first: string, second: string) => {
+      const items = [box('I. Dân sự', 50, 75, true), box('Số thụ lý', 56, 108, true), box('Ghi chú', 145, 108, true),
+        box(first, 56, 132, false, 74), box(second, 56, 146, false, 6), box('Mẫu', 145, 132, false, 45)]
+      return parsePdfLayout([{ width: 595, height: 842, ...makeGrid([50, 135, 350], [100, 125, 190]), items }]).sections[0].tables[0][1][0]
+    }
+    expect(cell('9045 10/10/202', '6')).toBe('9045 10/10/2026')
+    expect(cell('9045 10/10/2026', '6')).toBe('9045 10/10/2026 6')
+    expect(cell('Ngày 12/3/20', '26/4/21')).toBe('Ngày 12/3/20 26/4/21')
+  })
+
   it('joins 3 auto-wrapped lines in a narrow cell while keeping 1 real paragraph break', () => {
     const g = makeGrid([50, 150, 230], [100, 125, 195])
     const page: PageLayout = {

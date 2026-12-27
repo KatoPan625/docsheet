@@ -1,6 +1,6 @@
-import { sheetNames } from '../docx/parseDocx'
+import { fold, sheetNames } from '../docx/parseDocx'
 import type { Sheet } from '../excel/xlsx'
-import type { Group, Row } from '../merge/merge'
+import { type Group, newNumbers, type Row } from '../merge/merge'
 import { caseDateColumn, caseTypeCode, COURT_REPORT, detectRoles, type Roles, type Template } from './template'
 
 export interface Facts {
@@ -37,11 +37,14 @@ export interface Report {
   issues: Issue[]
   shown: number
   total: number
+  uncounted: { name: string; rows: number }[] // lists next to the case lists that are not in the total
+  cases: boolean // false: no case number, case type or judge anywhere, so a list of something else
+  info: boolean // some file has a report header (judge, unit)
   options: { judges: string[]; caseTypes: string[]; years: string[] }
 }
 
 const collator = new Intl.Collator('vi')
-const NO_VALUE = '(trống)'
+export const NO_VALUE = '(trống)'
 /** unique, Vietnamese order, "(trống)" last */
 const sortVals = (xs: string[]) => [...new Set(xs.map((x) => x || NO_VALUE))].sort((a, b) => (a === NO_VALUE ? 1 : b === NO_VALUE ? -1 : collator.compare(a, b)))
 
@@ -50,8 +53,8 @@ export function factsOf(r: Row, roles: Roles, template: Template = COURT_REPORT,
   const caseNo = cell(roles.caseNo)
   const caseDate = cell(dateCol)
   const year =
-    caseNo.match(/^\s*\d+\s*\/\s*(\d{4})\b/)?.[1] ?? // 123/2026/TLST-DS
-    `${caseNo} ${caseDate}`.match(/\b\d{1,2}\/\d{1,2}\/(\d{4})\b/)?.[1] ?? // 45 ngày 10/6/2020
+    wholeYear(caseNo).match(/^\s*\d+\s*\/\s*(\d{4})\b/)?.[1] ?? // 123/2026/TLST-DS
+    wholeYear(`${caseNo} ${caseDate}`).match(/\b\d{1,2}\/\d{1,2}\/(\d{4})\b/)?.[1] ?? // 45 ngày 10/6/2020
     ''
   const tableJudge = cell(roles.judge).split('\n')[0].trim()
   // a report signed by several judges ("A; B"): the row's own THẨM PHÁN cell says who handles the case
@@ -66,19 +69,30 @@ export function factsOf(r: Row, roles: Roles, template: Template = COURT_REPORT,
   }
 }
 
-/** dd/mm/yyyy that does not exist (31/02/2026, 15/13/2026) or an implausible year. */
-export function badDates(text: string): string[] {
+/** dd/mm/yyyy that does not exist (31/02/2026, 15/13/2026) or a year before `from`. */
+export function badDates(text: string, from = 1990): string[] {
   const out: string[] = []
   for (const m of text.matchAll(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g)) {
     const [d, mo, y] = [+m[1], +m[2], +m[3]]
     const dt = new Date(y, mo - 1, d)
-    if (y < 1990 || y > 2100 || dt.getMonth() !== mo - 1 || dt.getDate() !== d) out.push(m[0])
+    if (y < from || y > 2100 || dt.getMonth() !== mo - 1 || dt.getDate() !== d) out.push(m[0])
   }
   return out
 }
 
+/** "10/10/202 6" and "7/20 26/TLST-DS", as DocSheet read a year cut by a narrow cell until December 2026. */
+const wholeYear = (s: string) =>
+  s.replace(/(?<=\/)(\d{1,3})\s(\d{1,3})(?!\d|\/\d)/g, (cut, a: string, b: string) => (/^(?:19|20)\d\d$/.test(a + b) ? a + b : cut))
+
+/** "1 | 12/3/2026" and "11 | 2/3/2026" stay apart; "2/3/2026" and "02/03/2026" are the same day. */
 export const caseKey = (s: string) =>
-  s.normalize('NFC').toLocaleLowerCase('vi').replace(/ngày/g, '').replace(/[\s.,:;–-]+/g, '')
+  wholeYear(s.normalize('NFC')).toLocaleLowerCase('vi').replace(/ngày|\|/g, ' ').replace(/\s*\/\s*/g, '/')
+    .replace(/(?<![\d/])0*(\d{1,2})\/0*(\d{1,2})\/(\d{4})(?!\d)/g, '|$1/$2/$3')
+    .replace(/[\s.,:;–-]+/g, '')
+
+/** What tells one case from another: a bare "45" is unique only together with its date. */
+export const rowKey = ({ caseNo, caseDate }: Pick<Facts, 'caseNo' | 'caseDate'>) =>
+  caseKey(/\/\s*\d{4}/.test(wholeYear(caseNo)) ? caseNo : `${caseNo} ${caseDate}`)
 
 const sortValue = (f: Facts, k: SortKey) => (k === 'year' ? f.year || '9999' : k === 'judge' ? f.judge : f.caseType)
 
@@ -124,13 +138,26 @@ export function deadlineOf(caseNoText: string, code: string, template: Template,
   }
 }
 
+const CASE_HEADING = /\b(?:so tl(?:st|pt)?|thu ly|vu an|ten vu|duong su|nguyen don|bi don|bi cao|bi hai|khoi kien|bi kien)\b/
+/** Also headings of summaries ("Tội danh | Tổng số"), which hold no cases. */
+const MAYBE_CASES = /\b(?:so an|(?:so|ma) ho so|quan he phap luat|vu kien|phong xu|(?:xet xu|ngay xu)(?! ly)|vu,? viec|toi danh|tranh chap|so ba|ban an|dinh chi)\b/
+const SUMMARY = /\btong\b(?! (?:so )?tien)|so luong|ty le|^(?!.*\b(?:so an|(?:so|ma) ho so)\b).*\btong (?:so )?tien\b/
+const CASE_NUMBER = /(?<![\d/])\d+\s*\/\s*\d{4}\s*\/\s*\p{L}|^\s*(?:số:?\s*)?\d+\s*\/\s*(?:(?:tl|qđ|hs|ds|hngđ|kdtm|hc|lđ)(?:st|pt)(?!\p{L}))/iu // 21/2026/TLST-DS, 83/QĐST-HNGĐ
+
 export function buildReport(groups: Group[], view: View, template: Template = COURT_REPORT): Report {
   const prepared = groups.map((g) => {
+    const heading = fold(g.header.flat().join(' | '))
     const roles = detectRoles(g.header, template)
     const dateCol = caseDateColumn(g.header, roles.caseNo)
-    return { g, roles, rows: g.rows.map((r) => ({ r, f: factsOf(r, roles, template, dateCol) })) }
+    // a heading the template does not know ('Số TL') is still a case list when its rows or other headings say so
+    const isCases = Math.max(roles.caseNo, roles.caseType, roles.judge) >= 0 || g.rows.some((r) => r.info.judge || r.info.unit) ||
+      CASE_HEADING.test(heading) || (MAYBE_CASES.test(heading) && !SUMMARY.test(heading)) || g.rows.some((r) => r.cells.some((c) => CASE_NUMBER.test(c)))
+    return { g, roles, isCases, rows: g.rows.map((r) => ({ r, f: factsOf(r, roles, template, dateCol) })) }
   })
-  const all = prepared.flatMap((p) => p.rows.map((x) => x.f))
+  const cases = prepared.some((p) => p.isCases)
+  // a list of people next to the case lists has no judge to filter by and is not counted as cases
+  const counted = <T extends { isCases: boolean }>(ps: T[]) => ps.filter((p) => p.isCases === cases)
+  const all = counted(prepared).flatMap((p) => p.rows.map((x) => x.f))
   const options = { judges: sortVals(all.map((f) => f.judge)), caseTypes: sortVals(all.map((f) => f.caseType)), years: sortVals(all.map((f) => f.year)) }
 
   const keep = (sel: string[], v: string) => !sel.length || sel.includes(v || NO_VALUE)
@@ -141,7 +168,8 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
   })
 
   // Files without a report header line have nothing to put in these columns.
-  const infoCols = view.infoCols && groups.some((g) => g.rows.some((r) => r.info.judge || r.info.unit))
+  const info = groups.some((g) => g.rows.some((r) => r.info.judge || r.info.unit))
+  const infoCols = view.infoCols && info
   const titles = groups.map((g) => g.title)
   const names = sheetNames(titles)
   const longNames = sheetNames(titles, 100)
@@ -152,9 +180,9 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
 
   const sheets: Sheet[] = shownGroups.map(({ g, roles, rows }, gi) => {
     const header = g.header.map((h, i) => (infoCols ? [...h, i === 0 ? 'Thẩm phán (theo báo cáo)' : '', i === 0 ? 'Đơn vị' : ''] : h))
-    const sttCol = (g.header[0]?.[0] ?? '').trim().toLocaleLowerCase('vi') === 'stt'
+    const stt = newNumbers(g.header, rows.map(({ r }) => r), template)
     const data = rows.map(({ r, f }, i) => {
-      const cells = sttCol ? [String(i + 1), ...r.cells.slice(1)] : [...r.cells]
+      const cells = stt ? [stt[i], ...r.cells.slice(1)] : [...r.cells]
       return infoCols ? [...cells, r.info.judge ?? '', f.unit] : cells
     })
     const first = 2 + header.length // title, blank, header lines
@@ -168,11 +196,11 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
       cells: [
         ...Array.from({ length: first }, () => []),
         ...rows.map(({ r }) => r.cells.map((_, col) =>
-          sttCol && col === 0 ? undefined : { origin: r.origin, col, ocr: r.confs?.[col] },
+          stt && col === 0 ? undefined : { origin: r.origin, col, ocr: r.confs?.[col] },
         )),
       ],
     }
-    const colName = (c: number) => header.map((h) => h[c] ?? '').join(' ').replace(/\s+/g, ' ').trim() || `Cột ${c + 1}`
+    const colName = (c: number) => [...new Set(header.map((h) => h[c] ?? ''))].join(' ').replace(/\s+/g, ' ').trim() || `Cột ${c + 1}`
     const mark = (row: number, col: number, level: Issue['level'], msg: string) => {
       sheet.marks!.push({ row, col, level, msg })
       issues.push({ level, sheet: sheet.name, stt: sheet.rows[row][0] ?? '', column: colName(col), msg })
@@ -198,7 +226,8 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
         else mark(row, roles.judge, 'error', 'Thiếu tên thẩm phán')
       }
       r.cells.forEach((text, c) => {
-        const bad = badDates(text)
+        // birth dates and lists that are not about cases can be older
+        const bad = badDates(text, roles.caseNo < 0 || /\bsinh\b|\bsn\b/.test(fold(`${colName(c)} ${text}`)) ? 1900 : 1990)
         if (bad.length) mark(row, c, 'error', `Ngày không hợp lệ: ${bad.join(', ')}`)
         const ocr = r.confs?.[c]
         const conf = ocr?.conf
@@ -222,8 +251,7 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
             mark(row, roles.caseNo, 'warn', daysLeft === 0 ? `Hết hạn hôm nay (${due})` : `Còn ${daysLeft} ngày đến hạn (${due})`)
           }
         }
-        // a bare "45" is unique only together with its date
-        const k = caseKey(/\/\s*\d{4}/.test(f.caseNo) ? f.caseNo : `${f.caseNo} ${f.caseDate}`)
+        const k = rowKey(f)
         seen.set(k, [...(seen.get(k) ?? []), { sheet, row, col: roles.caseNo, where: `${sheet.name}, STT ${sheet.rows[row][0]} (${r.file})` }])
       }
     })
@@ -233,20 +261,25 @@ export function buildReport(groups: Group[], view: View, template: Template = CO
   for (const occ of seen.values()) {
     if (occ.length < 2) continue
     for (const o of occ) {
-      const others = occ.filter((x) => x !== o).map((x) => x.where)
+      // every place for a thousand rows would be a note that Excel cannot open
+      const others = occ.slice(0, 6).filter((x) => x !== o).slice(0, 5).map((x) => x.where)
+      if (occ.length > 6) others.push(`và ${occ.length - 6} chỗ khác`)
       o.sheet.marks!.push({ row: o.row, col: o.col, level: 'error', msg: `Trùng số thụ lý với: ${others.join('; ')}` })
       issues.push({ level: 'error', sheet: o.sheet.name, stt: o.sheet.rows[o.row][0] ?? '', column: 'Số, ngày thụ lý', msg: `Trùng với: ${others.join('; ')}` })
     }
   }
 
-  const shownFacts = shownGroups.map((p) => p.rows.map((x) => x.f))
-  sheets.push(statsSheet(names, shownFacts))
-  return { sheets, issues, deadlines, shown: shownFacts.flat().length, total: all.length, options }
+  const shownFacts = counted(shownGroups).map((p) => p.rows.map((x) => x.f))
+  if (cases) sheets.push(statsSheet(names.filter((_, i) => prepared[i].isCases), shownFacts))
+  const uncounted = cases ? prepared.flatMap((p, i) => (p.isCases || !p.rows.length ? [] : [{ name: names[i], rows: p.rows.length }])) : []
+  return { sheets, issues, deadlines, uncounted, shown: shownFacts.flat().length, total: all.length, cases, info, options }
 }
+
+export const STATS_TITLE = 'Thống kê số hồ sơ'
 
 /** "Thống kê": cases per judge × section and per case type × section, with totals. */
 export function statsSheet(sectionNames: string[], factsBySection: Facts[][]): Sheet {
-  const rows: string[][] = [['Thống kê số hồ sơ'], []]
+  const rows: string[][] = [[STATS_TITLE], []]
   const headerRows: number[] = []
   const table = (label: string, key: (f: Facts) => string) => {
     const values = sortVals(factsBySection.flat().map(key))

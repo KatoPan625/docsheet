@@ -339,7 +339,102 @@ describe('the judge of every case', () => {
     const [section] = buildSections([{ kind: 't', spanRows: new Set([1]), rows: [own, [A, '', '', ''], ['1', 'x', 'y', ''], ['2', 'x', 'y', 'Võ Giả']] }])
     expect(section.tables[0]).toEqual([own, ['1', 'x', 'y', a], ['2', 'x', 'y', 'Võ Giả']])
     expect([A, 'Thẩm phán: Lê Văn Mẫu', 'THẨM PHÁN', 'Thẩm phán đã nghỉ hưu', 'Thẩm phán được phân công'].map(judgeOf)).toEqual([a, a, undefined, undefined, undefined])
+    expect([`${A}          —  27 hồ sơ tạm đình chỉ`, `${A}: 3 vụ`, `${A} - 5 án`].map(judgeOf)).toEqual([a, a, a])
     // one wrong letter in the label of a scan
     expect(['THẲẮM PHÁN LÊ VĂN MẪU', 'THẨM PHẢM LÊ VĂN MẪU', 'THÀNH PHẦN LÊ VĂN MẪU', 'Trần Văn Lê Mẫu'].map(judgeOf)).toEqual(['Lê Văn Mẫu', 'Lê Văn Mẫu', undefined, undefined])
   })
+})
+
+it('keeps every numbered list above the first heading, each in its own section', () => {
+  const t = (...rows: string[][]) => ({ kind: 't' as const, rows, spanRows: new Set<number>() })
+  const p = (text: string) => ({ kind: 'p' as const, text })
+  const people = ['STT', 'Họ và tên']
+  const sections = buildSections([
+    t(['ĐƠN VỊ MẪU', 'CỘNG HÒA'], ['', 'TP. Mẫu']), // letterhead
+    p('CƠ CẤU TỔ CHỨC'), p('Mỗi tổ chức ghi một dòng.'), t(['STT', 'Tên', 'Loại'], ['1', 'Tổ Mẫu', 'Tổ']),
+    p('A. NGƯỜI GIỮ CHỨC VỤ'), t(people, ['1', 'Nguyễn Văn Mẫu']), p(''), t(['2', 'Trần Văn Mẫu']),
+    p('B. NGƯỜI KHÁC'), t(people, ['1', 'Lê Văn Mẫu']),
+    p('Danh sách khác'), t(people, ['1', 'Phạm Văn Mẫu']),
+    p('E. MỘT NGƯỜI'), t(['1', 'Hồ Văn Mẫu']),
+    p('D. KHÔNG CÓ DÒNG TIÊU ĐỀ'), t(['1', 'Đỗ Văn Mẫu'], ['2', 'Vũ Văn Mẫu']),
+    p('B.1. Các bước'), t(['Bước', 'Công việc'], ['1', 'Soạn']),
+    { kind: 'h', h: { level: 1, title: 'C. Thông tin thêm' } }, t(['Nội dung', 'Trả lời'], ['Sổ', 'Có']),
+  ])
+  expect(sections.map((s) => [s.title, s.tables.map((x) => x.length)])).toEqual([
+    ['CƠ CẤU TỔ CHỨC', [2]], ['A. NGƯỜI GIỮ CHỨC VỤ', [3]], ['B. NGƯỜI KHÁC', [2]], ['Danh sách khác', [2]], ['E. MỘT NGƯỜI', [1]], ['D. KHÔNG CÓ DÒNG TIÊU ĐỀ', [2]], ['B.1. Các bước', [2]], ['C. Thông tin thêm', [2]],
+  ])
+  expect(sheetNames(sections.map((s) => s.title))).toEqual(['1. CƠ CẤU TỔ CHỨC', '2. NGƯỜI GIỮ CHỨC VỤ', '3. NGƯỜI KHÁC', '4. Danh sách khác', '5. MỘT NGƯỜI', '6. KHÔNG CÓ DÒNG TIÊU ĐỀ', '7. Các bước', '8. Thông tin thêm'])
+})
+
+it('keeps a scanned list in one piece when the title of each page is misread in another way', () => {
+  const page = (title: string, stt: string) => [
+    { kind: 'p' as const, text: title },
+    { kind: 't' as const, rows: [['STT', 'Tên'], [stt, 'Mẫu ' + stt]], confs: [[], [{ conf: 90, src: [] }, { conf: 90, src: [] }]], spanRows: new Set<number>() },
+  ]
+  const sections = buildSections([...page('DANH SÁCH CẦN PHỐI HỢP', '1'), ...page('DANH SÁCH CÂN PHÔI HỢP', '2'), ...page('DANH SÁCH CN PHÓI HỢP', '1')])
+  expect(sections.map((s) => [s.title, s.tables.length])).toEqual([['DANH SÁCH CẦN PHỐI HỢP', 3]])
+})
+
+it('explains a damaged Word file in Vietnamese', async () => {
+  for (const bytes of [new Uint8Array(0), new TextEncoder().encode('không phải Word')]) {
+    await expect(parseDocx(bytes)).rejects.toThrow('Không đọc được file Word. File có thể bị hỏng')
+  }
+})
+
+it('leaves out a letterhead, not a list that holds the same words', () => {
+  const read = (rows: string[][]) => buildSections([{ kind: 'p', text: 'Mẫu' }, { kind: 't', rows, spanRows: new Set() }]).flatMap((s) => s.tables)
+  for (const list of [
+    [['Số thụ lý', 'Đương sự', 'Địa chỉ'], ['21/2026/TLST-DS', 'Mẫu', '1 Độc Lập - Hà Nội']],
+    [['Tổ chức', 'Số người'], ['Đảng Cộng sản Việt Nam', '5']],
+    [['Số thụ lý', 'Đương sự', 'Ghi chú'], ['21/2026/TLST-DS', 'Mẫu', 'Chưa ghi rõ họ tên']],
+  ]) expect(read(list)).toEqual([list])
+  expect(read([['TÒA ÁN MẪU', 'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM\nĐộc lập - Tự do - Hạnh phúc'], ['Số: 01', 'Mẫu, ngày 01/01/2026']])).toEqual([])
+  expect(read([['ĐẢNG BỘ MẪU\n*', 'ĐẢNG CỘNG SẢN VIỆT NAM'], ['Số: 01', '']])).toEqual([])
+  expect(read([['Nơi nhận:', 'NGƯỜI LẬP'], ['- Như trên', '(Ký, ghi rõ họ tên)']])).toEqual([])
+})
+
+it('reads a text box once and leaves out text that was moved away', () => {
+  const box = (text: string) => `<w:txbxContent><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:txbxContent>`
+  const cell = (inner: string) => `<w:tc><w:p>${inner}</w:p></w:tc>`
+  const t = (text: string) => `<w:r><w:t>${text}</w:t></w:r>`
+  const xml = `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="urn:v"><w:body><w:tbl>
+    <w:tr>${cell(t('STT'))}${cell(t('Tên'))}</w:tr>
+    <w:tr>${cell(t('1'))}${cell(`<w:r><mc:AlternateContent><mc:Choice Requires="wps">${box('Mẫu')}</mc:Choice><mc:Fallback><v:shape>${box('Mẫu')}</v:shape></mc:Fallback></mc:AlternateContent></w:r>`)}</w:tr>
+    <w:tr>${cell(t('2'))}${cell(`<w:moveFrom w:id="1">${t('Cũ')}</w:moveFrom><w:moveTo w:id="2">${t('Thử')}</w:moveTo>`)}</w:tr>
+  </w:tbl></w:body></w:document>`
+  expect(parseDocumentXml(xml)[0].tables).toEqual([[['STT', 'Tên'], ['1', 'Mẫu'], ['2', 'Thử']]])
+})
+
+it('keeps the first case of each judge when it reads like column numbers', () => {
+  const list = (judge: string, ...rows: string[][]) => [
+    { kind: 'h' as const, h: { level: 1, title: judge } },
+    { kind: 't' as const, rows: [['STT', 'Số thụ lý', 'Số bị cáo'], ...rows], spanRows: new Set<number>() },
+  ]
+  const sections = buildSections([...list('THẨM PHÁN LÊ VĂN MẪU', ['1', '8', '1']), ...list('THẨM PHÁN ĐỖ THỊ THỬ', ['1', '2', '3'], ['2', '5', '1'])])
+  expect(sections.flatMap((x) => x.tables.flat()).filter((r) => /^\d/.test(r[0])).map((r) => [r[1], r.at(-1)])).toEqual([['8', 'Lê Văn Mẫu'], ['2', 'Đỗ Thị Thử'], ['5', 'Đỗ Thị Thử']])
+})
+
+it('keeps the first case of a judge when its STT was left blank', () => {
+  const list = (judge: string, ...rows: string[][]) => [
+    { kind: 'h' as const, h: { level: 1, title: judge } },
+    { kind: 't' as const, rows: [['STT', 'Số thụ lý', 'Đương sự'], ...rows], spanRows: new Set<number>() },
+  ]
+  const sections = buildSections([...list('Thẩm phán Lê Văn Mẫu', ['1', '71/2026/TLST-DS', 'Mẫu A']), ...list('Thẩm phán Đỗ Thị Thử', ['', '72/2026/TLST-DS', 'Mẫu B'], ['2', '73/2026/TLST-DS', 'Mẫu C'])])
+  expect(sections.flatMap((x) => x.tables.flat()).filter((r) => /^7/.test(r[1])).map((r) => [r[1], r.at(-1)])).toEqual([['71/2026/TLST-DS', 'Lê Văn Mẫu'], ['72/2026/TLST-DS', 'Đỗ Thị Thử'], ['73/2026/TLST-DS', 'Đỗ Thị Thử']])
+})
+
+it('gives the judge to a first case with only its number', () => {
+  const list = (judge: string, ...rows: string[][]) => [
+    { kind: 'h' as const, h: { level: 1, title: judge } },
+    { kind: 't' as const, rows: [['STT', 'Số thụ lý', 'Thẩm phán'], ...rows], spanRows: new Set<number>() },
+  ]
+  const sections = buildSections([...list('Thẩm phán Lê Văn Mẫu', ['1', '71/2026/TLST-DS', '']), ...list('Thẩm phán Đỗ Thị Thử', ['', '72/2026/TLST-DS', ''], ['2', '73/2026/TLST-DS', ''])])
+  expect(sections.flatMap((x) => x.tables.flat()).filter((r) => /^7/.test(r[1])).map((r) => r[2])).toEqual(['Lê Văn Mẫu', 'Đỗ Thị Thử', 'Đỗ Thị Thử'])
+})
+
+it('tells a register with a signature column from a signature block', () => {
+  const read = (...rows: string[][]) => buildSections([{ kind: 't', rows, spanRows: new Set<number>() }]).length
+  expect(read(['Số hồ sơ', 'Người nhận', 'Ký, ghi rõ họ tên'], ['HS-17', 'Mẫu A', ''])).toBe(1)
+  expect(read(['NGƯỜI LẬP', 'CHÁNH ÁN'], ['(Ký, ghi rõ họ tên)', '(Ký, ghi rõ họ tên)'])).toBe(0)
+  expect(read(['(Đã ký)', '(Ký, ghi rõ họ tên)'], ['Mẫu A', 'Mẫu B'])).toBe(0)
 })

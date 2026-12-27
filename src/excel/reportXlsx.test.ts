@@ -88,3 +88,88 @@ it('does not count signatures and totals of a hand-made list as cases, and survi
   const codes = [['Mã', 'Tên'], ['HS', 'Hình sự'], ['TT', 'Tổng hợp'], ['KT', 'Kinh tế']]
   expect(sheetsToReportSections([{ title: 'Mã', tables: [codes] }])[0].tables[0]).toEqual(codes)
 })
+
+it('joins a case written over several rows, and only those rows', () => {
+  const top = ['STT', 'Số, ngày thụ lý', 'Đương sự', 'Kết quả', 'THẨM PHÁN']
+  const rows = [
+    ['TÒA ÁN MẪU', '', '', '', ''], ['DANH SÁCH MẪU', '', '', '', ''], top,
+    ['1', '11/2025/TLST-DS', 'Nguyên đơn:', 'Hoãn', 'Nguyễn Văn Mẫu'],
+    ['', '', 'Bà Trần Thị Thử', '', ''],
+    ['', '', 'Bị đơn: Ông Lê Văn Giả', 'Hoãn', 'Nguyễn Văn Mẫu'],
+    ['2', '12/2025/TLST-DS', 'Phạm Mẫu', '', 'Nguyễn Văn Mẫu'],
+    ['2', '12/2025/TLST-DS', 'Đỗ Mẫu', '', 'Nguyễn Văn Mẫu'], // merged STT and number: Excel repeats them
+    ['', '13/2025/TLST-DS', 'Võ Mẫu', '', 'Nguyễn Văn Mẫu'], // its own number: another case
+    ['II. HÌNH SỰ', '', '', '', ''],
+    ['1', '14/2025/TLST-HS', 'Hồ Mẫu', '', 'Nguyễn Văn Mẫu'],
+    ['', '', 'Người lập bảng', '', ''],
+  ]
+  const { groups, skipped } = groupFiles([{ name: 'a.xlsx', sections: sheetsToReportSections([{ title: 'Tồn', tables: [rows] }]) }])
+  expect(groups.map((g) => g.rows.map((r) => r.cells))).toEqual([
+    [
+      ['1', '11/2025/TLST-DS', 'Nguyên đơn:\nBà Trần Thị Thử\nBị đơn: Ông Lê Văn Giả', 'Hoãn', 'Nguyễn Văn Mẫu'],
+      ['2', '12/2025/TLST-DS', 'Phạm Mẫu\nĐỗ Mẫu', '', 'Nguyễn Văn Mẫu'],
+      ['', '13/2025/TLST-DS', 'Võ Mẫu', '', 'Nguyễn Văn Mẫu'],
+    ],
+    [['1', '14/2025/TLST-HS', 'Hồ Mẫu', '', 'Nguyễn Văn Mẫu']],
+  ])
+  expect(skipped).toEqual([{ file: 'a.xlsx', title: 'II. HÌNH SỰ', text: 'Người lập bảng' }])
+})
+
+it('keeps a table by judge that nobody has filled in yet, not a blank template line', () => {
+  const top = ['STT', 'Số thụ lý', 'Thẩm phán']
+  const count = (...names: string[]) =>
+    groupFiles([{ name: 'a.xlsx', sections: [{ title: 'Theo dõi', tables: [[top, ...names.map((n, i) => [String(i + 1), '', n])]] }] }]).groups[0].rows.length
+  expect([count('Nguyễn Văn Mẫu', 'Trần Thị Thử'), count('Nguyễn Văn Mẫu')]).toEqual([2, 0])
+})
+
+it('keeps rows with another judge or acceptance date as cases of their own', () => {
+  const read = (rows: string[][]) => groupFiles([{ name: 'a.xlsx', sections: sheetsToReportSections([{ title: 'Tồn', tables: [rows] }]) }]).groups.flatMap((g) => g.rows.map((r) => r.cells))
+  // a bare number starts again every year
+  const byYear = [['1', '7', '12/03/2025', 'Mẫu A', 'Lê Mẫu'], ['', '7', '12/03/2026', 'Mẫu B', 'Võ Thử'], ['2', '8', '13/03/2026', 'Mẫu C', 'Lê Mẫu']]
+  expect(read([['STT', 'Số thụ lý', 'Ngày thụ lý', 'Đương sự', 'Thẩm phán'], ...byYear])).toEqual(byYear)
+  const noNumber = [['1', '21/2026/TLST-DS', 'Mẫu A', 'Lê Mẫu'], ['', '', 'Mẫu B', 'Võ Thử'], ['2', '22/2026/TLST-DS', 'Mẫu C', 'Lê Mẫu']]
+  expect(read([['STT', 'Số thụ lý', 'Đương sự', 'Thẩm phán'], ...noNumber])).toEqual(noNumber)
+  for (const [col, a, b] of [['Số TL', '21/2026/TLST-DS', '22/2026/TLST-DS'], ['Loại án', 'DS', 'HS'], ['Ngày', '12/03/2025', '12/03/2026'], ['Ngày xử', '12-3', '15-3']]) {
+    const same = [['1', '7', a, 'Mẫu A'], ['', '7', b, 'Mẫu B']]
+    expect(read([['STT', 'Số thụ lý', col, 'Đương sự'], ...same])).toEqual(same)
+  }
+})
+
+it('keeps a row without STT apart unless only its parties differ and no STT is missing', () => {
+  const read = (head: string[], rows: string[][]) => sheetsToReportSections([{ title: 'Tồn', tables: [[head, ...rows]] }])[0].tables[0].slice(1)
+  for (const [head, rows] of [
+    [['STT', 'Số', 'Ngày thụ lý', 'Đương sự'], [['1', '21', '12/3/2026', 'Mẫu A'], ['', '22', '12/3/2026', 'Mẫu B']]],
+    [['STT', 'Số thụ lý', 'Năm', 'Đương sự'], [['1', '7', '2025', 'Mẫu A'], ['', '7', '2026', 'Mẫu B']]],
+    [['STT', 'Số thụ lý', 'Đương sự', 'Quan hệ tranh chấp'], [['1', '24/2026/TLST-DS', 'Mẫu A', 'Ly hôn'], ['', '', 'Mẫu B', 'Vay tài sản'], ['2', '26/2026/TLST-DS', 'Mẫu C', 'Ly hôn']]],
+    [['STT', 'Ngày thụ lý', 'Mã hồ sơ', 'Đương sự'], [['1', '12/01/2026', 'DS-21', 'Mẫu A'], ['1', '12/01/2026', 'DS-22', 'Mẫu B']]],
+    [['STT', 'Ngày thụ lý', 'Tên vụ án', 'Nguyên đơn'], [['1', '05/10/2026', 'Ly hôn', 'Mẫu A'], ['1', '05/10/2026', 'Hợp đồng vay', 'Mẫu B'], ['', '05/10/2026', 'Đòi nhà', 'Mẫu C'], ['2', '06/10/2026', 'Chia thừa kế', 'Mẫu D']]],
+    [['STT', 'Số vụ án', 'Ngày thụ lý', 'Bị cáo'], [['1', '7', '', 'Mẫu A'], ['1', '8', '', 'Mẫu B']]],
+    [['STT', 'Số thụ lý', 'Ngày thụ lý', 'Tên vụ án'], [['1', '', '12/3/2026', 'Ly hôn Mẫu A'], ['1', '', '12/3/2026', 'Vay tài sản Mẫu B']]],
+    [['STT', 'Ngày thụ lý', 'TLST', 'Đương sự'], [['1', '12-03-2026', '7', 'Mẫu A'], ['1', '12-03-2026', '8', 'Mẫu B']]],
+    [['STT', 'Số TL', 'Ngày TL', 'Tên vụ án'], [['1', '', '12/03/2026', 'Mẫu A'], ['1', '', '12/03/2026', 'Mẫu B']]],
+    [['STT', 'Ngày thụ lý', 'Đương sự'], [['1', '12-03-2026', 'Mẫu A'], ['1', '12-03-2026', 'Mẫu B']]],
+    [['STT', 'Ngày thụ lý', 'Đương sự'], [['1', '12/3/26', 'Mẫu A'], ['', '12/3/26', 'Mẫu B'], ['3', '13/3/26', 'Mẫu C']]],
+    // STT 2 is missing below: it is this row
+    [['STT', 'Ngày thụ lý', 'Tên vụ án'], [['1', '12/3/2026', 'Ly hôn Mẫu A'], ['', '12/3/2026', 'Vay tài sản Mẫu B'], ['3', '13/3/2026', 'Thừa kế Mẫu C']]],
+    [['STT', 'Số thụ lý', 'Nguyên đơn', 'Bị đơn'], [['1', '24/2026/TLST-DS', 'Mẫu A', 'Mẫu B'], ['', '', 'Mẫu C', 'Mẫu D'], ['3', '26/2026/TLST-DS', 'Mẫu E', '']]],
+  ]) expect(read(head as string[], rows as string[][])).toEqual(rows)
+  for (const day of ['12/3/26', '12/3/2026'])
+    expect(read(['STT', 'Ngày thụ lý', 'Bị cáo'], [['1', day, 'Mẫu A'], ['1', day, 'Mẫu B'], ['2', '13/3/26', 'Mẫu C']])).toEqual([['1', day, 'Mẫu A\nMẫu B'], ['2', '13/3/26', 'Mẫu C']])
+  // one more party is not a case, whatever the next STT; every defendant has a year or date of birth
+  expect(read(['STT', 'Số thụ lý', 'Nguyên đơn', 'Bị đơn'], [['1', '1/2026/TLST-DS', 'Mẫu A', 'Mẫu B'], ['', '', '', 'Mẫu C'], ['3', '3/2026/TLST-DS', 'Mẫu E', '']])[0]).toEqual(['1', '1/2026/TLST-DS', 'Mẫu A', 'Mẫu B\nMẫu C'])
+  for (const [head, a, b] of [['Năm sinh', '1990', '1991'], ['Ngày sinh', '01/02/1990', '03/04/1991'], ['Tội danh', 'Trộm cắp', 'Che giấu']])
+    expect(read(['STT', 'Số thụ lý', 'Bị cáo', head], [['1', '21/2026/TLST-HS', 'Mẫu A', a], ['', '', 'Mẫu B', b], ['2', '22/2026/TLST-HS', 'Mẫu C', a]])[0]).toEqual(['1', '21/2026/TLST-HS', 'Mẫu A\nMẫu B', `${a}\n${b}`])
+  // each defendant keeps the own sentence, in order
+  const sentences = [['1', '32/2026/TLST-HS', 'Mẫu A', '2 năm'], ['', '', 'Mẫu B', '2 năm'], ['', '', 'Mẫu C', ''], ['', '', 'Mẫu D', '3 năm'], ['2', '33/2026/TLST-HS', 'Mẫu E', '']]
+  expect(read(['STT', 'Số thụ lý', 'Bị cáo', 'Hình phạt'], sentences)[0]).toEqual(['1', '32/2026/TLST-HS', 'Mẫu A\nMẫu B\nMẫu C\nMẫu D', '2 năm\n2 năm\n\n3 năm'])
+  expect(read(['STT', 'Số thụ lý', 'Bị cáo', 'Hình phạt'], [['1', '28', 'Mẫu A', ''], ['', '', 'Mẫu B', '2 năm'], ['2', '29', 'Mẫu C', '']])[0]).toEqual(['1', '28', 'Mẫu A\nMẫu B', '\n2 năm'])
+  expect(read(['STT', 'Số thụ lý', 'Bị cáo', 'Mức án'], [['1', '7', 'Mẫu A', '2 năm'], ['1', '7', 'Mẫu B', '2 năm'], ['2', '8', 'Mẫu C', ''], ['2', '8', 'Mẫu D', '3 năm']])).toEqual([['1', '7', 'Mẫu A\nMẫu B', '2 năm\n2 năm'], ['2', '8', 'Mẫu C\nMẫu D', '\n3 năm']])
+  // a planned date repeated on each row does not make another case
+  expect(read(['STT', 'Ngày thụ lý', 'Đương sự', 'Ngày dự kiến xử'], [['1', '15/6/2026', 'Mẫu A', '15/12/2026'], ['1', '', 'Mẫu B', '15/12/2026']])).toEqual([['1', '15/6/2026', 'Mẫu A\nMẫu B', '15/12/2026']])
+  // a sentence of two lines does not push the next one beside another defendant
+  expect(read(['STT', 'Số thụ lý', 'Bị cáo', 'Hình phạt'], [['1', '7', 'Mẫu A', '2 năm tù\nPhạt 5 triệu'], ['1', '7', 'Mẫu B', '2 năm']])).toEqual([['1', '7', 'Mẫu A\n\nMẫu B', '2 năm tù\nPhạt 5 triệu\n2 năm']])
+  // the last case before a new count still gets its other party
+  expect(read(['STT', 'Số thụ lý', 'Nguyên đơn', 'Bị đơn'], [['1', '1/2026/TLST-DS', 'Mẫu A', 'Mẫu B'], ['', '', 'Mẫu C', 'Mẫu D'], ['1', '2/2026/TLST-DS', 'Mẫu E', '']])).toEqual([
+    ['1', '1/2026/TLST-DS', 'Mẫu A\nMẫu C', 'Mẫu B\nMẫu D'], ['1', '2/2026/TLST-DS', 'Mẫu E', ''],
+  ])
+})

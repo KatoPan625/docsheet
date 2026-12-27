@@ -177,6 +177,40 @@ describe('App integrations (H2–H5)', () => {
     container.remove()
   })
 
+  it('does not add the same file twice and says when an Excel file has no table', async () => {
+    mocks.readReportXlsx.mockResolvedValueOnce(makeDocResult('01/2026/TLST-HS'))
+    const file = new File(['x'], 'a.xlsx')
+    await openJob(container, 'Lọc, gộp, thống kê', [file])
+    const more = container.querySelector(`input[accept="${acceptOf(['docx', 'pdf', 'xlsx'])}"]`) as HTMLInputElement
+    await selectFiles(more, [file])
+    expect(mocks.readReportXlsx).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain('Đã có trong danh sách, không thêm lần nữa: a.xlsx')
+
+    // another folder can hold another list with the same name, size and time
+    mocks.readReportXlsx.mockResolvedValueOnce(makeDocResult('02/2026/TLST-HS'))
+    await selectFiles(more, [new File(['z'], 'a.xlsx', { lastModified: file.lastModified })])
+    expect(container.textContent).toContain('2 / 2 hồ sơ')
+    expect(container.textContent).not.toContain('không thêm lần nữa')
+
+    mocks.readReportXlsx.mockResolvedValueOnce({ sections: [{ title: 'Trống', tables: [] }], info: {} })
+    await selectFiles(more, [new File(['y'], 'trong.xlsx')])
+    expect(container.textContent).toContain('Không tìm thấy bảng nào')
+  })
+
+  it('closes an open filter on Escape and on a click outside', async () => {
+    mocks.readReportXlsx.mockResolvedValueOnce(makeDocResult('01/2026/TLST-HS'))
+    await openJob(container, 'Lọc, gộp, thống kê', [new File(['x'], 'a.xlsx')])
+    const menu = container.querySelector('details.pick') as HTMLDetailsElement
+    menu.open = true
+    menu.querySelector('input')!.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    expect(menu.open).toBe(true)
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    expect(menu.open).toBe(false)
+    menu.open = true
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(menu.open).toBe(false)
+  })
+
   it('says when the pushed Google Sheet no longer has the data on screen', async () => {
     const link = () => container.querySelector('a[href="https://sheet.test/1"]')?.textContent
     mocks.readReportXlsx.mockResolvedValueOnce(makeDocResult('01/2026/TLST-HS')).mockResolvedValueOnce(makeDocResult('02/2026/TLST-HS'))
@@ -785,7 +819,7 @@ describe('App integrations (H2–H5)', () => {
     await act(async () => {
       finishDocx(blob)
     })
-    expect(mocks.download).toHaveBeenCalledWith(blob, 'tong-hop.docx')
+    expect(mocks.download).toHaveBeenCalledWith(blob, 'tong-hop (báo cáo).docx')
     expect(getButton(container, 'Tải báo cáo Word').disabled).toBe(false)
     expect(fireBeforeUnload()).toBe(false)
 
@@ -905,6 +939,13 @@ describe('App integrations (H2–H5)', () => {
       expect(report?.textContent).toContain('05/2026/TLST-HS')
       expect(report?.closest('[hidden]')).toBeNull()
       expect(homeInput(container).closest('[hidden]')).toBeTruthy()
+      // saving is off here: clearing must still take the reopened cases off this computer
+      vi.stubGlobal('confirm', () => true)
+      await act(async () => {
+        getButton(container, 'Xóa tất cả').click()
+        await pause()
+      })
+      expect(idb.getRecord(SESSION_DB_NAME, SESSION_STORE_NAME, SESSION_RECORD_KEY)).toBeUndefined()
     } finally {
       vi.unstubAllGlobals()
     }

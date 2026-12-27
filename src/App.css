@@ -485,6 +485,10 @@ a:hover {
   gap: 16px;
 }
 
+.card-head h3 {
+  overflow-wrap: anywhere;
+}
+
 .report-head {
   display: flex;
   flex-wrap: wrap;

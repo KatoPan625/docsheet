@@ -34,8 +34,23 @@ it('leaves a real gap, a real restart and text files alone', () => {
   expect(repair([['STT', '14', '15', '6']])).toEqual([['STT', '14', '15', '16']])
 })
 
+it('knows the heading with a dot and restores a number left blank at the top of a page', () => {
+  expect(repair([['STT.', '1', '2'], ['', '4', '5']])).toEqual([['STT.', '1', '2'], ['3', '4', '5']])
+})
+
 it('prefers one straight border over the pieces of a tilted one', () => {
   const line = (x1: number, x2: number) => ({ y: 0, x1, x2 })
   expect(gridLength({ hLines: [line(0, 700)], vLines: [] }))
     .toBeGreaterThan(gridLength({ hLines: [line(0, 400), line(300, 700)], vLines: [] }))
+})
+
+it('restores numbers under a heading in full, misread or cut off, but not codes', () => {
+  expect(repair([['Số thứ tự', '14', '15', '6']])).toEqual([['Số thứ tự', '14', '15', '16']])
+  expect(repair([['SIT', '1', 'x', '3', '4']])).toEqual([['SIT', '1', '2', '3', '4']])
+  expect(repair([['11', '12'], ['', '14', '15']])).toEqual([['11', '12'], ['13', '14', '15']])
+  expect(repair([['STT.', '11', '12'], ['STT.', '', '14', '15']])).toEqual([['STT.', '11', '12'], ['STT.', '13', '14', '15']])
+  expect(repair([['TT.', '9', '10'], ['l1', '12', '13']])).toEqual([['TT.', '9', '10'], ['11', '12', '13']])
+  expect(repair([['S.T.T', '1', '2', '8', '4', '5']])).toEqual([['S.T.T', '1', '2', '3', '4', '5']])
+  expect(repair([['ID', '11', '12', '3']])).toEqual([['ID', '11', '12', '3']])
+  for (const head of ['Mã NV', 'Mã', 'Năm']) expect(repair([[head, '1', 'x', '3', '4'], ['5', 'x', '7', '8']])).toEqual([[head, '1', 'x', '3', '4'], ['5', 'x', '7', '8']])
 })

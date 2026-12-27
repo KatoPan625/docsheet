@@ -1,6 +1,6 @@
 import type { Sheet } from '../excel/xlsx'
 import { sectionKey, type Group, type Row } from '../merge/merge'
-import { caseKey, factsOf, type Facts } from '../report/report'
+import { caseKey, factsOf, rowKey, type Facts } from '../report/report'
 import { caseDateColumn, COURT_REPORT, detectRoles, type Template } from '../report/template'
 
 type Period = 'Kỳ trước' | 'Kỳ sau'
@@ -39,8 +39,7 @@ function indexCases(groups: Group[], period: Period, missing: PeriodResult['noCa
     const title = titleKey(group.title)
     for (const row of group.rows) {
       const entry = { ...factsOf(row, roles, template, dateCol), section: group.title, file: row.file }
-      // a bare "45" is unique only together with its date
-      const key = caseKey(entry.caseNo) && caseKey(/\/\s*\d{4}/.test(entry.caseNo) ? entry.caseNo : `${entry.caseNo} ${entry.caseDate}`)
+      const key = caseKey(entry.caseNo) && rowKey(entry)
       if (!key) {
         missing.push({ ...entry, period, row })
         continue
@@ -92,7 +91,7 @@ export function periodSheets(result: PeriodResult): Sheet[] {
     ...entries.map((e, i) => [...cells(e, i), e.section, e.file]),
   ])
   return [
-    sheet('Tóm tắt', [
+    { numeric: true, ...sheet('Tóm tắt', [
       ['Trạng thái', 'Số lượng'],
       ['Hồ sơ mới', String(result.added.length)],
       ['Không còn trong danh sách', String(result.removed.length)],
@@ -100,7 +99,7 @@ export function periodSheets(result: PeriodResult): Sheet[] {
       ['Đổi thẩm phán', String(result.judgeChanged.length)],
       ['Giữ nguyên mục', String(result.kept)],
       ['Dòng thiếu số thụ lý', String(result.noCaseNo.length)],
-    ]),
+    ]) },
     cases('Hồ sơ mới', result.added),
     cases('Không còn trong danh sách', result.removed),
     sheet('Chuyển mục', [

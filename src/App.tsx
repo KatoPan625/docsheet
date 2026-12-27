@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import './App.css'
 import type { Table } from './docx/parseDocx'
 import { readReportXlsx } from './excel/reportXlsx'
@@ -31,6 +32,18 @@ import { Home } from './Home'
 import { type TaskId } from './tasks'
 import { useInitialFiles } from './useInitialFiles'
 
+/** The same name, size and time can still be two lists from two folders. */
+async function isSameFile(a: File, b: File) {
+  if (a === b) return true
+  if (a.name !== b.name || a.size !== b.size || a.lastModified !== b.lastModified) return false
+  try {
+    const [x, y] = (await Promise.all([a.arrayBuffer(), b.arrayBuffer()])).map((buf) => new Uint8Array(buf))
+    return x.every((v, i) => v === y[i])
+  } catch {
+    return false // the first copy has changed on disk since
+  }
+}
+
 const readAny = async (f: File, opts?: ReadOptions) => (await readDocument(f, undefined, opts)).sections
 
 /* ---------------- Chuyển sang Excel ---------------- */
@@ -47,14 +60,14 @@ const SESSION_CONFLICT_MSG = 'Phát hiện tab khác đang lưu phiên làm vi�
 function ConvertTab({
   initialFiles,
   shown,
-  offerSession,
+  offerSlot,
   onOpen,
   onClear,
   onUnsaved,
 }: {
   initialFiles?: File[]
   shown: boolean
-  offerSession: boolean // the home screen is open: offer the saved session there
+  offerSlot: HTMLElement | null // place on the home screen, while it is open, to offer the saved session
   onOpen: () => void
   onClear: () => void
   onUnsaved: (unsaved: boolean) => void
@@ -148,8 +161,14 @@ function ConvertTab({
   }, [files, filesVersion, saveEnabled, sessionLoaded, pendingSession, preserveOldSession, isConflict, persistNow])
 
   const add = async (list: File[]) => {
+    const known = await Promise.all(list.map(async (f) => {
+      for (const x of files) if (!x.error && x.file && (await isSameFile(x.file, f))) return true
+      return false
+    }))
+    const twice = list.filter((_, i) => known[i]).map((f) => f.name)
+    setSessionNotice(twice.length ? `Đã có trong danh sách, không thêm lần nữa: ${twice.join(', ')}` : '')
     const out = await Promise.all(
-      list.map(async (f): Promise<Converted> => {
+      list.filter((_, i) => !known[i]).map(async (f): Promise<Converted> => {
         const id = nextIdRef.current++
         const key = String(id)
         const ext = f.name.toLowerCase().split('.').pop() ?? ''
@@ -158,7 +177,7 @@ function ConvertTab({
         try {
           if (ext === 'xlsx') {
             const { sections, info } = await readReportXlsx(await f.arrayBuffer(), template)
-            if (!sections.length) {
+            if (!sections.some((s) => s.tables.length)) {
               return { id, name: f.name, sections, info, sheets: [], file: f, source, error: 'Không tìm thấy bảng nào' }
             }
             return { id, name: f.name, sections, info, sheets: sectionsToSheets(sections), file: f, source }
@@ -166,7 +185,7 @@ function ConvertTab({
           const { sections, info, ocr } = await readDocument(f, ['docx', 'pdf'], {
             onProgress: (p) => setProgress((prev) => ({ ...prev, [key]: `${f.name}: ${p.detail}` })),
           })
-          if (!sections.length) {
+          if (!sections.some((s) => s.tables.length)) {
             return { id, name: f.name, sections, info, sheets: [], ocr, file: f, source, error: 'Không tìm thấy bảng nào' }
           }
           return { id, name: f.name, sections, info, sheets: sectionsToSheets(sections), ocr, file: f, source }
@@ -200,7 +219,7 @@ function ConvertTab({
       saveSeqRef.current++
       setSaveState({ kind: 'idle' })
       if (!pendingSession && !preserveOldSession && saveStateRef.current.kind !== 'conflict') {
-        void sessionStore.clear()
+        void sessionStore.clear(tabTokenRef.current)
       }
     } else {
       setSessionNotice('')
@@ -210,42 +229,46 @@ function ConvertTab({
 
   const handleReopenSession = async () => {
     if (!pendingSession) return
-    onOpen()
-    const target = pendingSession
-    const restored = restoreFiles(target.files)
-    nextIdRef.current = Math.max(nextIdRef.current, ...restored.map((f) => f.id + 1), 1)
-    if (saveEnabled) {
-      const claimRes = await sessionStore.claim(target.token, tabTokenRef.current)
-      if (!mountedRef.current) return
-      const nextVer = bumpVersion()
-      setFiles(restored)
-      setPendingSession(null)
-      setPreserveOldSession(false)
-      setSessionNotice('')
-      if (claimRes.status === 'claimed') {
-        setSaveState({ kind: 'saved', savedAt: target.savedAt, version: nextVer })
-      } else if (claimRes.status === 'conflict') {
-        setSaveState({ kind: 'conflict', message: SESSION_CONFLICT_MSG })
-      } else if (claimRes.status === 'error') {
-        setSaveState({ kind: 'error', message: claimRes.message })
-      } else {
-        setSaveState({ kind: 'idle' })
-      }
+    // claimed also when saving is off, so that "Xóa" in this tab deletes it
+    const claim = await sessionStore.claim(pendingSession.token, tabTokenRef.current)
+    const latest = claim.status === 'claimed' ? claim : await sessionStore.load()
+    if (!mountedRef.current) return
+    if (latest.status !== 'claimed' && latest.status !== 'ok') {
+      if (latest.status !== 'error') setPendingSession(null)
+      setSessionNotice('message' in latest ? latest.message : 'Phiên làm việc không còn trên máy này.')
+      onOpen()
       return
     }
-    bumpVersion()
+    if (latest.session.token !== pendingSession.token && latest.status === 'ok') {
+      // another tab has saved other files since: show which ones before opening them
+      setPendingSession(latest.session)
+      setSessionNotice('Phiên đã lưu vừa được tab khác thay đổi. Xem lại giờ và số file rồi bấm Mở lại.')
+      return
+    }
+    onOpen()
+    const restored = restoreFiles(latest.session.files)
+    nextIdRef.current = Math.max(nextIdRef.current, ...restored.map((f) => f.id + 1), 1)
+    const version = bumpVersion()
     setFiles(restored)
     setPendingSession(null)
     setPreserveOldSession(false)
     setSessionNotice('')
-    setSaveState({ kind: 'idle' })
+    if (!saveEnabled) {
+      setSaveState({ kind: 'idle' })
+    } else if (latest.status === 'claimed') {
+      setSaveState({ kind: 'saved', savedAt: latest.session.savedAt, version })
+    } else if (claim.status === 'error') {
+      setSaveState({ kind: 'error', message: claim.message })
+    } else {
+      setSaveState({ kind: 'conflict', message: SESSION_CONFLICT_MSG })
+    }
   }
 
   const handleDeletePendingSession = () => {
     setPendingSession(null)
     setPreserveOldSession(false)
     setSessionNotice('')
-    void sessionStore.clear()
+    if (pendingSession) void sessionStore.clear(pendingSession.token)
   }
 
   const handleKeepOldSession = () => {
@@ -271,7 +294,7 @@ function ConvertTab({
     setFiles([])
     setSaveState({ kind: 'idle' })
     if (!pendingSession && !preserveOldSession && saveStateRef.current.kind !== 'conflict') {
-      void sessionStore.clear()
+      void sessionStore.clear(tabTokenRef.current)
     }
     onClear()
   }
@@ -327,7 +350,7 @@ function ConvertTab({
 
   return (
     <>
-      {offerSession && <div className="content-narrow">{sessionOffer}</div>}
+      {offerSlot && createPortal(sessionOffer && <>{sessionNotice && <p className="error" role="status">{sessionNotice}</p>}{sessionOffer}</>, offerSlot)}
       <div hidden={!shown}>
         <h2 className={hasFiles ? 'sr-only' : 'tab-title'}>Chuyển bảng Word, PDF sang Excel</h2>
         <div className="content-narrow">
@@ -733,6 +756,7 @@ const sameFiles = (a: CollectedFile[], b: CollectedFile[]) => a.length === b.len
 export default function App() {
   const [files, setFiles] = useState<CollectedFile[]>([])
   const [task, setTask] = useState<TaskId | null>(null)
+  const [offerSlot, setOfferSlot] = useState<HTMLElement | null>(null)
   // Tools stay mounted, so coming back to one keeps its work as long as the files are the same.
   const [runs, setRuns] = useState<Partial<Record<TaskId, Run>>>({})
 
@@ -791,13 +815,14 @@ export default function App() {
               ))}
             </nav>
           )}
+          <div ref={setOfferSlot} className="content-narrow" />
           <Home files={files} onFiles={setFiles} onPick={(t) => pick(t.id, t.label, t.files)} />
         </div>
         <ConvertTab
           key={`convert${runs.convert?.key ?? 0}`}
           initialFiles={runs.convert?.files.map((f) => f.file)}
           shown={task === 'convert'}
-          offerSession={task === null}
+          offerSlot={task === null ? offerSlot : null}
           onOpen={() => {
             patchRun('convert', { label: 'Chuyển sang Excel', open: true })
             show('convert')

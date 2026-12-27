@@ -2,8 +2,8 @@ import ExcelJS from 'exceljs'
 import { cellText } from './cellText'
 import { loadWorkbook } from './loadWorkbook'
 import { lineCount, textWidth, wordWidth } from './textWidth'
-import type { Row } from '../merge/merge'
-import { type CellOcr, sheetNames, type Section, type Table } from '../docx/parseDocx'
+import { isSttHeading, type Row } from '../merge/merge'
+import { type CellOcr, columnCount, isDataRow, sheetNames, type Section, type Table } from '../docx/parseDocx'
 
 export const FONT = { name: 'Times New Roman', size: 13 }
 
@@ -30,9 +30,9 @@ export interface Mark {
 export const MARK_ARGB = { error: 'FFF8CBCB', warn: 'FFFFE3B3' }
 export const cellValue = (s: Sheet, v: string): string | number => (s.numeric && /^\d+$/.test(v) ? Number(v) : v)
 
-/** Header lines of a table = rows before the first numbered row ("1", "2."…), 1 to 3 lines. */
+/** Header lines of a table = rows before the first case, numbered ("1", "2."…) or not, 1 to 3 lines. */
 export function headerCount(t: Table): number {
-  const i = t.findIndex((r) => /^\d+\.?$/.test((r[0] ?? '').trim()))
+  const i = t.findIndex((r) => /^\d+\.?$/.test((r[0] ?? '').trim()) || isDataRow(r))
   return i < 1 ? 1 : Math.min(i, 3)
 }
 
@@ -47,7 +47,7 @@ export function sectionsToSheets(sections: Section[]): Sheet[] {
     s.tables.forEach((t) => {
       rows.push([])
       for (let h = 0; h < Math.min(headerCount(t), t.length); h++) headerRows.push(rows.length + h)
-      rows.push(...t)
+      for (const row of t) rows.push(row)
     })
     return { name: names[i], longName: longNames[i], rows, headerRows, hasTitle: true }
   })
@@ -64,9 +64,25 @@ export interface Merge {
  * Rebuild Word's merged header cells for a 2-line header:
  * empty cell below → merge down ("STT"); empty cells to the right on top while the line below
  * has sub-titles → merge across ("Trường hợp đã ra quyết định…" over two sub-columns).
+ * A heading merged in Excel is read once per cell instead: equal texts side by side or below each other are one cell.
  */
 export function headerMerges(s: Sheet): Merge[] {
   const out: Merge[] = []
+  const head = new Set(s.headerRows)
+  const at = (r: number, c: number) => out.find((m) => m.r0 <= r && r <= m.r1 && m.c0 <= c && c <= m.c1)
+  for (const r of s.headerRows) {
+    s.rows[r].forEach((v, c, row) => {
+      if (!v.trim() || at(r, c)) return
+      let r1 = r
+      let c1 = c
+      while (head.has(r1 + 1) && s.rows[r1 + 1][c] === v) r1++
+      // each column keeps its own name in the last line, and "Họ tên" of two parties under two headings stays two cells
+      const joins = (next: number) => row[next] === v && !at(r, next) && (!head.has(r - 1) || (at(r - 1, c) && at(r - 1, c) === at(r - 1, next)))
+        && s.rows.slice(r, r1 + 1).every((x) => x[next] === v)
+      if (head.has(r1 + 1)) while (joins(c1 + 1)) c1++
+      if (r1 > r || c1 > c) out.push({ r0: r, c0: c, r1, c1 })
+    })
+  }
   for (const r of s.headerRows) {
     if (!s.headerRows.includes(r + 1)) continue
     const top = s.rows[r]
@@ -76,10 +92,11 @@ export function headerMerges(s: Sheet): Merge[] {
     for (let c = 0; c <= width; c++) {
       const t = (top[c] ?? '').trim()
       const b = (bot[c] ?? '').trim()
-      if (c < width && !t && b && start >= 0) continue // still inside the span
+      const taken = c === width || at(r, c) // also merged down from the line above in a 3-line header
+      if (!taken && !t && b && start >= 0) continue // still inside the span
       if (start >= 0 && c - 1 > start) out.push({ r0: r, c0: start, r1: r, c1: c - 1 })
-      start = c < width && t && b ? c : -1
-      if (c < width && t && !b) out.push({ r0: r, c0: c, r1: r + 1, c1: c })
+      start = !taken && t && b ? c : -1
+      if (!taken && t && !b) out.push({ r0: r, c0: c, r1: r + 1, c1: c })
     }
   }
   return out
@@ -94,6 +111,10 @@ export function onlyTable(s: Sheet): { header: number; last: number } | undefine
   if (last === undefined || s.numeric || s.headerRows.some((r, i) => r !== s.headerRows[0] + i)) return
   return s.rows.slice(last + 1).every((r) => r.length) ? { header: s.headerRows[0], last } : undefined
 }
+
+/** Row numbers of a list, stored as real numbers so that they sort 1, 2, 10. */
+export const isSttColumn = (s: Sheet, header: number, c: number) => c === 0 && (s.rows[header][0]?.trim() === '#' || isSttHeading(s.rows[header][0]))
+export const sttValue = (v: string): string | number => (/^[1-9]\d{0,5}$/.test(v) ? Number(v) : v)
 
 const FULL_DATE = /^(\d{2})\/(\d{2})\/(\d{4})$/
 function realDate(text: string): Date | undefined {
@@ -116,9 +137,9 @@ export function columnWidths(s: Sheet, count: number): number[] {
   const widths: number[] = []
   const limits: number[] = []
   for (let c = 0; c < count; c++) {
-    const word = Math.max(22, ...rows.map(({ r, bold }) => wordWidth(r[c] ?? '') * bold))
+    const word = rows.reduce((n, { r, bold }) => Math.max(n, wordWidth(r[c] ?? '') * bold), 22)
     // Headings may wrap to about three lines; they must not widen a column of short values.
-    const natural = Math.max(...rows.map(({ bold }, i) => Math.max(...lines[c][i]) / (bold > 1 ? 3 : 1)))
+    const natural = rows.reduce((n, { bold }, i) => Math.max(n, Math.max(...lines[c][i]) / (bold > 1 ? 3 : 1)), 0)
     limits.push(Math.min(60, units(Math.max(word, natural))))
     widths.push(Math.min(limits[c], 45, units(word)))
   }
@@ -159,25 +180,36 @@ export function columnWidths(s: Sheet, count: number): number[] {
   return widths
 }
 
+/** A longer cell makes Excel "repair" the file and Google refuse the data. */
+export function checkCellLength(sheets: Sheet[], max: number) {
+  for (const s of sheets) {
+    for (const [i, r] of s.rows.entries()) {
+      const c = r.findIndex((v) => v.length > max)
+      if (c >= 0) throw new Error(`Ô ở dòng ${i + 1}, cột ${c + 1} của sheet "${s.name}" dài hơn ${max.toLocaleString('vi-VN')} ký tự. Hãy rút ngắn ô này rồi làm lại`)
+    }
+  }
+}
+
 export async function sheetsToXlsx(sheets: Sheet[]): Promise<Blob> {
+  checkCellLength(sheets, 32_767)
   const wb = new ExcelJS.Workbook()
   for (const s of sheets) {
     const ws = wb.addWorksheet(s.name)
     s.rows.forEach((r) => ws.addRow(r.map((v) => cellValue(s, v))))
     const heads = new Set(s.headerRows)
-    const width = Math.max(0, ...s.rows.slice(s.hasTitle ? 1 : 0).map((r) => r.length))
+    const width = columnCount(s.rows.slice(s.hasTitle ? 1 : 0))
     const table = onlyTable(s)
     if (table) {
       const body = s.rows.slice(table.last + 1)
       for (let c = 0; c < width; c++) {
         // Real numbers and dates sort and filter correctly in Excel. Mixed columns stay as text.
         const values = body.map((r) => r[c] ?? '')
-        const stt = c === 0 && /^(stt|#)$/i.test(s.rows[table.header][0]?.trim() ?? '')
+        const stt = isSttColumn(s, table.header, c)
         const dates = values.some(Boolean) && values.every((v) => !v || realDate(v))
         if (!stt && !dates) continue
         values.forEach((v, i) => {
           const cell = ws.getCell(table.last + 2 + i, c + 1)
-          if (stt && /^[1-9]\d{0,5}$/.test(v)) cell.value = Number(v)
+          if (stt) cell.value = sttValue(v)
           else if (dates && v) {
             cell.value = realDate(v)!
             cell.numFmt = 'dd/mm/yyyy'
@@ -186,7 +218,8 @@ export async function sheetsToXlsx(sheets: Sheet[]): Promise<Blob> {
       }
       ws.views = [{ state: 'frozen', ySplit: table.last + 1 }]
       if (body.length) ws.autoFilter = { from: { row: table.last + 1, column: 1 }, to: { row: s.rows.length, column: width } }
-      ws.pageSetup.printTitlesRow = `${table.header + 1}:${table.last + 1}`
+      // shortcut: a tab named "H'Mẫu" prints its heading on the first page only, until ExcelJS doubles the quote: Excel refuses the file otherwise
+      if (!s.name.includes("'")) ws.pageSetup.printTitlesRow = `${table.header + 1}:${table.last + 1}`
     }
     Object.assign(ws.pageSetup, {
       paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0,

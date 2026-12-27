@@ -4,9 +4,9 @@ import { statsSheet } from '../report/report'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let calls: { path: string; auth: string; body: any }[]
-let fail: { path: string; status: number } | undefined
+let fail: { path: string; status: number; times?: number } | undefined
 let tokenRequests: number
-let push: (title: string, sheets: Sheet[]) => Promise<{ url: string; warning?: string }>
+let push: (title: string, sheets: Sheet[]) => Promise<{ url: string; warning?: string; partial?: boolean }>
 
 beforeEach(async () => {
   calls = []
@@ -28,7 +28,8 @@ beforeEach(async () => {
     const path = url.replace('https://sheets.googleapis.com/v4/spreadsheets', '')
     const body = JSON.parse(init.body)
     calls.push({ path, auth: init.headers.Authorization, body })
-    if (fail?.path === path) return new Response(JSON.stringify({ error: { message: 'hỏng' } }), { status: fail.status })
+    if (fail?.path === path && !fail.status) throw new TypeError('Failed to fetch')
+    if (fail?.path === path && (fail.times === undefined || fail.times-- > 0)) return new Response(JSON.stringify({ error: { message: 'hỏng' } }), { status: fail.status })
     const sheets = path ? undefined : body.sheets.map((_: unknown, i: number) => ({ properties: { sheetId: 100 + i } }))
     return new Response(JSON.stringify({ spreadsheetId: 'id1', spreadsheetUrl: 'https://sheet.test/id1', sheets }))
   })
@@ -135,4 +136,66 @@ it('reuses the token until a 401, then asks for a new one', async () => {
   await push('Báo cáo', [list(1)])
   expect(tokenRequests).toBe(2)
   expect(calls.at(-1)?.auth).toBe('Bearer token-2')
+})
+
+it('writes STT as numbers so that Google sorts 1, 2, 10, and other digits as text', async () => {
+  await push('Báo cáo', [{ ...list(0), rows: [['Mục'], [], ['STT', 'Số CCCD'], ['10', '001200000000'], ['A', '5']] }])
+  expect(calls[1].body.data[0].values.slice(3)).toEqual([[10, '001200000000'], ['A', '5']])
+})
+
+it('gives the link of the unfinished file when the data does not go through', async () => {
+  fail = { path: '/id1/values:batchUpdate', status: 0 }
+  const r = await push('Báo cáo', [list(1)])
+  expect(r).toMatchObject({ url: 'https://sheet.test/id1', partial: true })
+  expect(r.warning).toMatch(/chưa đủ dữ liệu.*Mất kết nối/)
+  expect(calls).toHaveLength(2) // no formatting of an unfinished file
+})
+
+it('waits and sends again when Google is busy, but never creates a second file', async () => {
+  vi.useFakeTimers()
+  try {
+    fail = { path: '/id1/values:batchUpdate', status: 429, times: 2 }
+    const pushed = push('Báo cáo', [list(1)])
+    await vi.runAllTimersAsync()
+    expect(await pushed).toEqual({ url: 'https://sheet.test/id1' })
+    expect(calls.map((c) => c.path)).toEqual(['', ...Array(3).fill('/id1/values:batchUpdate'), '/id1:batchUpdate'])
+
+    calls = []
+    fail = { path: '', status: 503 }
+    await expect(push('Báo cáo', [list(1)])).rejects.toThrow('Máy chủ Google đang lỗi')
+    expect(calls).toHaveLength(1)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('asks for access again after a refused permission', async () => {
+  fail = { path: '', status: 403 }
+  await expect(push('Báo cáo', [list(1)])).rejects.toThrow('đồng ý cấp quyền')
+  fail = undefined
+  await push('Báo cáo', [list(1)])
+  expect(tokenRequests).toBe(2)
+})
+
+it('sends a large list in parts that keep every row in place', async () => {
+  const big = list(3000)
+  big.rows.slice(3).forEach((r, i) => (r[1] = `Người thử ${i} `.repeat(40)))
+  await push('Báo cáo', [big, list(2, { name: "Nhóm 'B'" })])
+  const parts = calls.filter((c) => c.path.includes('values')).flatMap((c) => c.body.data)
+  expect(parts.length).toBeGreaterThan(2)
+  const got: unknown[][] = []
+  for (const p of parts.filter((x: any) => x.range.startsWith("'Nhóm A'"))) {
+    expect(p.range).toBe(`'Nhóm A'!A${got.length + 1}`)
+    got.push(...p.values)
+  }
+  expect(got.map((r) => r.map(String))).toEqual(big.rows)
+  expect(parts.at(-1)).toMatchObject({ range: "'Nhóm ''B'''!A1" })
+})
+
+it('names a cell or a list too large for Google before it creates anything', async () => {
+  const long = list(1)
+  long.rows[3][1] = 'x'.repeat(50_001)
+  await expect(push('Báo cáo', [long])).rejects.toThrow(/dòng 4, cột 2 của sheet "Nhóm A" dài hơn 50.000/)
+  await expect(push('Báo cáo', [{ ...list(0), rows: Array.from({ length: 400_000 }, () => ['x']) }])).rejects.toThrow('10 triệu ô')
+  expect([calls.length, tokenRequests]).toEqual([0, 0])
 })

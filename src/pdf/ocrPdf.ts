@@ -91,6 +91,7 @@ async function initWorkerPool(onStatus?: (msg: string) => void): Promise<PooledW
             langPath: `${origin}/ocr`,
             workerBlobURL: false,
             gzip: true,
+            errorHandler: () => {}, // the promise is rejected too; without this the library also throws outside it
           })
           await w.setParameters({
             tessedit_pageseg_mode: PSM.SINGLE_BLOCK,
@@ -107,7 +108,8 @@ async function initWorkerPool(onStatus?: (msg: string) => void): Promise<PooledW
         await Promise.allSettled(created.map((c) => c.worker.terminate()))
         idleWorkers.length = 0
         poolInit = null
-        throw err
+        // the library rejects with a plain string
+        throw new Error('Không tải được bộ nhận dạng chữ. Hãy kiểm tra mạng rồi thử lại.', { cause: err })
       }
     })()
   }
@@ -152,7 +154,9 @@ async function runRecognize(
       await entry.worker.setParameters(updates)
     }
     // canvas.toBlob inside tesseract.js waits for browser idle time, so every table cell stalls when the window is covered or busy
-    const res = await entry.worker.recognize(canvas.toDataURL('image/png'), {}, { blocks: true })
+    const res = await entry.worker.recognize(canvas.toDataURL('image/png'), {}, { blocks: true }).catch((err) => {
+      throw err instanceof Error ? err : new Error('Không nhận dạng được chữ. Hãy thử lại.', { cause: err })
+    })
     return res.data.blocks as unknown as OcrBlockLike[] | null
   } finally {
     activeJobs--

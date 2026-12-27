@@ -83,6 +83,7 @@ function table(data: WordTable | WordColumns, width: number) {
   }
   const count = rows.reduce((n, row) => Math.max(n, row.length), widths?.length ?? 0)
   if (!count || !rows.length) return ''
+  if (count > 63) throw new Error(`Có bảng ${count} cột, Word chỉ mở được bảng tối đa 63 cột. Hãy dùng Tải Excel.`)
   const weights = Array.from({ length: count }, (_, i) => widths?.[i] || 1)
   // Text here is size 13, often larger than in the source: widen the columns whose words or dates would be cut.
   if (!pair && !('styles' in data) && !('fontSize' in data)) {
@@ -127,7 +128,7 @@ function table(data: WordTable | WordColumns, width: number) {
       const style = formats?.[i]?.[c]
       const content = pair
         ? (c ? pair.right : pair.left).map(l => paragraph(l.text, { bold: l.bold, center: true, cell: true })).join('')
-        : paragraph(row[c] ?? '', formats ? { ...style, cell: true, fontSize, keepNext: 'rows' in data && data.keepNext?.has(i) } : { bold: header, center: header, cell: true, fontSize })
+        : paragraph(m && i > m.r0 ? '' : row[c] ?? '', formats ? { ...style, cell: true, fontSize, keepNext: 'rows' in data && data.keepNext?.has(i) } : { bold: header, center: header, cell: true, fontSize })
       return `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${horizontal}${vertical}${cellProperties(style)}</w:tcPr>${content}</w:tc>`
     }).join('')
     return `<w:tr><w:trPr><w:cantSplit/>${header ? '<w:tblHeader/>' : ''}</w:trPr>${cells}</w:tr>`

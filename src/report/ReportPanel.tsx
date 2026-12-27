@@ -27,7 +27,7 @@ import { JudgeList } from './JudgeList'
 import { applyJudgeFixes, findJudgeFixes, namesInTextFiles, parseJudgeNames, type JudgeFix } from './judgeNames'
 import { applyReferenceFixes } from './referenceNames'
 import { ReferenceCheck } from './ReferenceCheck'
-import { buildReport, type Issue, type SortKey, type View } from './report'
+import { buildReport, NO_VALUE, type Issue, type SortKey, type View } from './report'
 import './review.css'
 import { SettingsBackup } from './SettingsBackup'
 import { TemplateEditor } from './TemplateEditor'
@@ -83,8 +83,7 @@ interface UndoState {
 }
 
 function columnLabelOf(sheet: Sheet, col: number): string {
-  const name = sheet.headerRows
-    .map((r) => sheet.rows[r]?.[col] ?? '')
+  const name = [...new Set(sheet.headerRows.map((r) => sheet.rows[r]?.[col] ?? ''))]
     .join(' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -235,7 +234,7 @@ export function ReportPanel({
     }
   }, [warnBeforeUnload])
 
-  const { groups, warnings } = useMemo(() => groupFiles(files), [files])
+  const { groups, warnings, skipped } = useMemo(() => groupFiles(files), [files])
   const report = useMemo(() => buildReport(groups, view, template), [groups, view, template])
   const latestReport = useRef(report)
   useEffect(() => {
@@ -504,7 +503,9 @@ export function ReportPanel({
       const { reportToDocx } = await import('./reportDocx')
       const blob = await reportToDocx(exportTitle, report.sheets)
       if (mountedRef.current) {
-        download(blob, `${exportTitle}.docx`)
+        // not the name of the source file: saving it there would replace the original
+        const same = files.some((f) => f.name.toLowerCase() === `${exportTitle}.docx`.toLowerCase())
+        download(blob, `${exportTitle}${same ? ' (báo cáo)' : ''}.docx`)
         // an edit made meanwhile is not in this file
         if (latestReport.current === report) setUnsavedEdits(false)
       }
@@ -523,7 +524,8 @@ export function ReportPanel({
         <div className="report-meta">
           <h3 className="report-title">{heading}</h3>
           <p className="report-count">
-            Hiển thị <b>{report.shown}</b> / {report.total} hồ sơ
+            Hiển thị <b>{report.shown}</b> / {report.total} {report.cases ? 'hồ sơ' : 'dòng'}
+            {report.uncounted.length > 0 && ` · Không tính vào tổng: ${report.uncounted.map((u) => `${u.name} (${u.rows} dòng)`).join(', ')}`}
             {filtered && (
               <button
                 type="button"
@@ -535,7 +537,7 @@ export function ReportPanel({
             )}
             {onFilesChange && <span> · Bấm hoặc Enter vào ô để sửa</span>}
           </p>
-          {hasDeadlineRules && (
+          {report.cases && hasDeadlineRules && (
             <p className="report-deadlines">
               <span className={report.deadlines.overdue > 0 ? 'error' : undefined}>
                 <b>{report.deadlines.overdue}</b> hồ sơ quá hạn
@@ -640,53 +642,64 @@ export function ReportPanel({
         />
       )}
 
-      <div className="filters">
-        <MultiPick
-          label="Thẩm phán"
-          options={report.options.judges}
-          value={view.judges}
-          onChange={(judges) => setView({ ...view, judges })}
-        />
-        <MultiPick
-          label="Loại án"
-          options={report.options.caseTypes}
-          value={view.caseTypes}
-          onChange={(caseTypes) => setView({ ...view, caseTypes })}
-        />
-        <MultiPick
-          label="Năm thụ lý"
-          options={report.options.years}
-          value={view.years}
-          onChange={(years) => setView({ ...view, years })}
-        />
-        <label className="check">
-          Sắp xếp
-          <select value={view.sort} onChange={(e) => setView({ ...view, sort: e.target.value as SortKey })}>
-            <option value="original">Thứ tự gốc</option>
-            <option value="year">Năm thụ lý (cũ đến mới)</option>
-            <option value="judge">Thẩm phán</option>
-            <option value="type">Loại án</option>
-          </select>
-        </label>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={view.infoCols}
-            onChange={(e) => setView({ ...view, infoCols: e.target.checked })}
+      {/* Lists without cases can only be told apart by file. */}
+      {(report.cases || files.length > 1 || filtered) && (
+        <div className="filters">
+          <MultiPick
+            label={report.cases ? 'Thẩm phán' : 'File'}
+            options={report.options.judges}
+            value={view.judges}
+            onChange={(judges) => setView({ ...view, judges })}
           />
-          Thêm cột Thẩm phán / Đơn vị
-        </label>
-        {hasDeadlineRules && (
-          <label className="check">
-            Tính đến ngày
-            <input
-              type="date"
-              value={view.asOf ?? todayIso()}
-              onChange={(e) => setView((prev) => ({ ...prev, asOf: e.target.value || todayIso() }))}
-            />
-          </label>
-        )}
-      </div>
+          {report.cases && (
+            <>
+              {(report.options.caseTypes.length > 1 || report.options.caseTypes[0] !== NO_VALUE) && (
+                <MultiPick
+                  label="Loại án"
+                  options={report.options.caseTypes}
+                  value={view.caseTypes}
+                  onChange={(caseTypes) => setView({ ...view, caseTypes })}
+                />
+              )}
+              <MultiPick
+                label="Năm thụ lý"
+                options={report.options.years}
+                value={view.years}
+                onChange={(years) => setView({ ...view, years })}
+              />
+              <label className="check">
+                Sắp xếp
+                <select value={view.sort} onChange={(e) => setView({ ...view, sort: e.target.value as SortKey })}>
+                  <option value="original">Thứ tự gốc</option>
+                  <option value="year">Năm thụ lý (cũ đến mới)</option>
+                  <option value="judge">Thẩm phán</option>
+                  <option value="type">Loại án</option>
+                </select>
+              </label>
+            </>
+          )}
+          {report.info && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={view.infoCols}
+                onChange={(e) => setView({ ...view, infoCols: e.target.checked })}
+              />
+              Thêm cột Thẩm phán / Đơn vị
+            </label>
+          )}
+          {report.cases && hasDeadlineRules && (
+            <label className="check">
+              Tính đến ngày
+              <input
+                type="date"
+                value={view.asOf ?? todayIso()}
+                onChange={(e) => setView((prev) => ({ ...prev, asOf: e.target.value || todayIso() }))}
+              />
+            </label>
+          )}
+        </div>
+      )}
 
       <div className="settings-group">
         {report.issues.length ? (
@@ -750,6 +763,29 @@ export function ReportPanel({
               <span className="ok">Không phát hiện lỗi dữ liệu</span>
             </div>
           </div>
+        )}
+        {skipped.length > 0 && (
+          <details className="settings-row">
+            <summary>
+              <span className="summary-main">
+                <span>Dòng không đưa vào sheet</span>
+                <span className="muted">{skipped.length}</span>
+              </span>
+              <ChevronIcon />
+            </summary>
+            <div className="template-body">
+              <p className="muted">Ghi chú, dòng tổng, chữ ký nằm cùng bảng với danh sách. Nếu có hồ sơ ở đây, hãy xem lại file gốc.</p>
+              <ul className="review-list">
+                {skipped.map((s, i) => (
+                  <li key={i} className="review-list-item">
+                    <span>
+                      {s.text} <span className="muted">({s.title}{files.length > 1 && `, ${s.file}`})</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </details>
         )}
         <TemplateEditor />
         <JudgeList inFiles={judgesInFiles} />

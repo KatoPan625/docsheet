@@ -53,6 +53,19 @@ describe('loadWorkbook', () => {
     expect([table[1], table[3], table.at(-1)]).toEqual([['', ''], ['1', ''], ['', 'x']])
   })
 
+  it('reads tabs whose names Excel does not allow, as other programs write them', async () => {
+    const long = 'Danh sách án hôn nhân và gia đình năm '
+    const names = ['Án 10/2026', "'Mẫu'", 'History', long + '2025', long + '2026', 'Dân sự &amp; HNGĐ', '9. Án-DS', 'Án-DS', 'Án/DS']
+    const wb = new ExcelJS.Workbook()
+    names.forEach((_, i) => { wb.addWorksheet(`S${i}`).getCell('A1').value = `Mẫu ${i}` })
+    const zip = await JSZip.loadAsync((await wb.xlsx.writeBuffer()) as ArrayBuffer)
+    const xml = await zip.file('xl/workbook.xml')!.async('string')
+    zip.file('xl/workbook.xml', xml.replace(/name="S(\d+)"/g, (_, i) => `name="${names[i]}"`))
+    const sections = await readXlsx(await zip.generateAsync({ type: 'arraybuffer' }))
+    expect(sections.map((s) => s.tables[0][0][0])).toEqual(names.map((_, i) => `Mẫu ${i}`))
+    expect(sections.map((s) => s.title)).toEqual(['Án 10-2026', 'Mẫu', '3. History', long.slice(0, 31), ('5. ' + long).slice(0, 31), 'Dân sự & HNGĐ', '9. Án-DS', 'Án-DS', '10. Án-DS'])
+  })
+
   it('explains a broken file in Vietnamese', async () => {
     await expect(readXlsx(new ArrayBuffer(8))).rejects.toThrow('Không đọc được file .xlsx')
   })

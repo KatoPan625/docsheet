@@ -1,9 +1,11 @@
+import { isDataRow } from '../docx/parseDocx'
 import { editCell } from '../merge/edit'
 import type { Row, SourceFile } from '../merge/merge'
 
 export interface CorrectionRule {
   from: string
   to: string
+  wordIndex?: number
 }
 
 export interface FindSimilarExcept {
@@ -75,11 +77,22 @@ export function correctionOf(before: string, after: string): CorrectionRule | un
 
   const trimmed = trimMatchingPunct(wordsA.slice(first, last + 1).join(' '), wordsB.slice(first, last + 1).join(' '))
   if (!isValidRule(trimmed.from, trimmed.to)) return undefined
+  // Only identical cells can replay the position of a repeated name.
+  const text = wordsA.join(' ')
+  if (text.indexOf(trimmed.from) !== text.lastIndexOf(trimmed.from)) {
+    return { ...trimmed, wordIndex: first }
+  }
   return trimmed
 }
 
 export function headerLengthOf(table: string[][]): number {
-  const i = table.findIndex((r) => ROW_NUM_RE.test((r[0] ?? '').trim()))
+  const i = table.findIndex((r) => {
+    const stt = (r[0] ?? '').trim()
+    if (ROW_NUM_RE.test(stt)) return true
+    if (!/^(?:[lI|]\.?)?$/.test(stt)) return false
+    // Check for a case number even when OCR misreads 1 and the number is zero-padded.
+    return isDataRow(['', ...r.slice(1).map((c) => c.replace(/^\s*0+(?=\d)/, ''))])
+  })
   return i < 0 ? Math.min(1, table.length) : i
 }
 
@@ -132,6 +145,7 @@ export function findSimilar(
             const rawText = cells[col] ?? ''
             const text = rawText.normalize('NFC')
             if (!text) continue
+            const exact = exactTarget.length > 0 && text.trim() === exactTarget
 
             re.lastIndex = 0
             const ranges: { start: number; end: number }[] = []
@@ -145,6 +159,10 @@ export function findSimilar(
               let spanEnd = end
               while (spanEnd < text.length && !/\s/u.test(text[spanEnd])) spanEnd++
               if (DIGIT_RE.test(text.slice(spanStart, spanEnd))) continue
+              if (exact && rule.wordIndex !== undefined) {
+                const index = text.slice(0, spanStart).match(/\S+/g)?.length ?? 0
+                if (index !== rule.wordIndex) continue
+              }
               ranges.push({ start, end })
             }
             if (!ranges.length) continue
@@ -163,7 +181,7 @@ export function findSimilar(
               col,
               before: rawText,
               after,
-              exact: exactTarget.length > 0 && text.trim() === exactTarget,
+              exact,
             })
           }
         }
@@ -250,21 +268,15 @@ export function loadRememberedRules(storage?: Storage): CorrectionRule[] {
   }
 }
 
-export function saveRememberedRules(rules: CorrectionRule[], storage?: Storage): CorrectionRule[] {
+export function saveRememberedRules(rules: CorrectionRule[], storage?: Storage, strict = false): CorrectionRule[] {
   const clean = normalizeRulesList(rules)
-  let target = storage
-  if (!target) {
-    try {
-      target = typeof localStorage !== 'undefined' ? localStorage : undefined
-    } catch {
-      return clean
-    }
-  }
   try {
-    if (clean.length) target?.setItem(CORRECTIONS_STORAGE_KEY, JSON.stringify(clean))
-    else target?.removeItem(CORRECTIONS_STORAGE_KEY)
-  } catch {
-    // ignore storage quota/privacy failures
+    const target = storage ?? localStorage
+    if (clean.length) target.setItem(CORRECTIONS_STORAGE_KEY, JSON.stringify(clean))
+    else target.removeItem(CORRECTIONS_STORAGE_KEY)
+  } catch (e) {
+    if (strict) throw e
+    return clean
   }
   if (!storage && typeof window !== 'undefined') {
     window.dispatchEvent(new Event(CORRECTIONS_CHANGE_EVENT))

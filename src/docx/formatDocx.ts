@@ -81,6 +81,8 @@ const plain = (s: string) => fold(s.normalize('NFC')).replace(/\s+/g, ' ').trim(
 
 const NATION_TEXT = 'cong hoa xa hoi chu nghia viet nam'
 const isNation = (t: string) => t === NATION_TEXT
+/** Both lines typed as one paragraph with a line break. */
+const isTitleBlock = (t: string) => /^cong hoa xa hoi chu nghia viet nam ?doc lap ?[-–—] ?tu do ?[-–—] ?hanh phuc[^\p{L}\d]*$/u.test(t)
 const isMotto = (t: string) => /^doc lap ?[-–—] ?tu do ?[-–—] ?hanh phuc$/.test(t)
 const isDate = (t: string) => /^(?!hom nay|vao |tu |den )[^,]{2,45}, ?ngay [\d\s.…_/]*thang [\d\s.…_/]*nam [\d\s.…_/]*$/.test(t)
 const isChapter = (t: string) => /^((phan|chuong) (thu )?[ivxlc\d]+|(tieu )?muc \d+)[.:]?$/.test(t)
@@ -219,7 +221,13 @@ export async function formatDocx(data: ArrayBuffer | Uint8Array): Promise<{ blob
   const nation = (available: number) => (NATION <= available ? 13 : 12)
   /** The heading and signature parts of an official letter. False: not one of them. */
   const formatPart = (p: Element, t: string, size: number) => {
-    if (isNation(t)) setSize(p, size)
+    if (isTitleBlock(t)) {
+      setSize(p, size)
+      for (const r of runsOf(p)) { // the motto, one size larger, when it is a run of its own
+        if (!/\p{Ll}/u.test(runText(r)) || plain(runText(r)).includes('cong hoa')) continue
+        for (const name of ['sz', 'szCs']) set(group(r, 'rPr'), name, { val: (size + 1) * 2 })
+      }
+    } else if (isNation(t)) setSize(p, size)
     else if (isMotto(t) || isDate(t)) setSize(p, size + 1)
     else return false
     if (isDate(t)) setStyle(p, 'i', true)
@@ -266,7 +274,8 @@ export async function formatDocx(data: ArrayBuffer | Uint8Array): Promise<{ blob
     if (home && grid.length === 2 && homeWidth < (NATION * 12) / 13 + 216 && home.nextElementSibling === null && !floating) {
       // two equal halves would break the national title in two lines
       const sum = Math.min(total, available)
-      const halves = [Math.round(sum * 0.4), Math.round(sum * 0.6)]
+      const right = Math.round(Math.max(sum * 0.6, Math.min((NATION * 12) / 13 + 240, sum * 0.65)))
+      const halves = [sum - right, right]
       grid.forEach((c, k) => c.setAttributeNS(W, 'w:w', String(halves[k])))
       for (const row of children(table, 'tr')) children(row, 'tc').forEach((tc, k, all) => {
         const w = child(child(tc, 'tcPr'), 'tcW')
@@ -353,6 +362,7 @@ export async function formatDocx(data: ArrayBuffer | Uint8Array): Promise<{ blob
     }
     if (listing && /^[-–+]/.test(t) && !laidOut) return formatRecipients(p, false)
     listing = false
+    if (isTitleBlock(t) && !/\t| {5,}/.test(textOf(p)) && !typed.some((c) => c.nodeName === 'w:tab')) return void formatPart(p, t, 13)
     if (laidOut) {
       // placed by tabs, spaces or line breaks: moving it would pull it apart
       if (i > headEnd && !ended) setSize(p, BODY)

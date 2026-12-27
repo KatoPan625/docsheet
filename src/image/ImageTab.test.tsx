@@ -497,6 +497,32 @@ describe('ImageTab', () => {
     expect(getItemStatuses(container)).toEqual(['Đã nắn thẳng', 'Giữ nguyên ảnh'])
   })
 
+  it('leaves out an image that cannot be read and still handles the others', async () => {
+    mocks.detectCorners.mockImplementation(async (file) => {
+      if (file.name === 'hong.png') throw new Error('Không thể đọc ảnh')
+      return null
+    })
+    vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('decode')))
+    try {
+      await selectFiles(container, [makeFile('a.png'), makeFile('hong.png')])
+      for (let i = 0; i < 6; i++) await flush()
+      expect(container.querySelector('.img-item .error')?.textContent).toContain('Không đọc được ảnh này')
+      mocks.imagesToPdf.mockResolvedValue(new Blob(['pdf']))
+      await act(async () => getButton(container, 'Tải PDF').click())
+      expect(mocks.imagesToPdf.mock.lastCall![0].map((f) => f.name)).toEqual(['a.png'])
+      expect(mocks.download).toHaveBeenLastCalledWith(expect.any(Blob), 'a.pdf')
+      mocks.imagesToMarkdown.mockResolvedValueOnce({ markdown: 'abc', avgConfidence: 90 })
+      await act(async () => getButton(container, 'Đọc chữ').click())
+      expect(container.querySelector('.ocr-note')?.textContent).toContain('1 ảnh')
+      // a table can run on over the missing page: the user decides first
+      await act(async () => getButton(container, 'Lấy bảng ra Excel').click())
+      expect(mocks.imagesToSections).not.toHaveBeenCalled()
+      expect(container.textContent).toContain('Không đọc được ảnh: hong.png')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('ignores late detectCorners results after deletion or manual full-image choice', async () => {
     const d1 = deferred<Quad | null>()
     const d2 = deferred<Quad | null>()

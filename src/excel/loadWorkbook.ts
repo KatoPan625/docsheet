@@ -34,17 +34,44 @@ export function dropPrefix(xml: string): string {
   return xml.replaceAll(`<${prefix}:`, '<').replaceAll(`</${prefix}:`, '</').replaceAll(`xmlns:${prefix}=`, 'xmlns=')
 }
 
+/** ExcelJS turns the text or error that a formula returned in a date cell into a broken date: keep only the result. */
+const keepTextResults = (xml: string) => xml.replace(/(<c\b[^>]*\bt="(?:str|e)"[^>]*>)<f\b[^>]*?(?:\/>|>[^<]*<\/f>)(?=<v>[^<])/g, '$1')
+
+/** A tab name that Excel does not allow stops ExcelJS, but other programs write them: "10/2026", "Án 'mẫu'", more than 31 characters. */
+function safeNames(xml: string): string {
+  const seen = new Set<string>()
+  const cut = (name: string) => (name.match(/&#?\w+;|./gs) ?? []).slice(0, 31).join('').replace(/^'+|'+$/g, '')
+  return xml.replace(/(<sheet\b[^>]*\bname=")([^"]*)/g, (_, start: string, name: string) => {
+    const clean = cut(name.replace(/&apos;|&#39;/g, "'").replace(/[*?:/\\[\]]/g, '-'))
+    let safe = clean
+    for (let n = seen.size + 1; !safe || safe === 'History' || seen.has(safe.toLowerCase()); n++) safe = cut(`${n}. ${clean}`)
+    seen.add(safe.toLowerCase())
+    return start + safe
+  })
+}
+
+/** ExcelJS leaves out a sheet whose part is missing, without an error. */
+async function checkParts(zip: JSZip) {
+  const rels = (await zip.file('xl/_rels/workbook.xml.rels')?.async('string')) ?? ''
+  const sheets = [...rels.matchAll(/<Relationship\b[^>]*>/g)].filter(([r]) => r.includes('/relationships/worksheet"'))
+  const paths = sheets.map(([r]) => /\bTarget="([^"]*)"/.exec(r)?.[1] ?? '').map((t) => (t.startsWith('/') ? t.slice(1) : 'xl/' + t))
+  const missing = ['xl/workbook.xml', ...paths].find((path) => !zip.file(path))
+  if (missing) throw new Error('missing ' + missing)
+}
+
 /** Open an .xlsx for its cells. Pictures, charts and table styles are left out: nothing here uses them, and some stop ExcelJS. */
 export async function loadWorkbook(data: ArrayBuffer): Promise<ExcelJS.Workbook> {
   try {
     const zip = await JSZip.loadAsync(data)
+    await checkParts(zip)
     const extras = zip.file(/^xl\/(drawings\/drawing|tables\/)/)
     extras.forEach((file) => zip.remove(file.name))
     let changed = extras.length > 0
     for (const file of zip.file(/^xl\/(worksheets\/)?[^/]+\.xml$/)) {
       const xml = await file.async('string')
       let next = dropPrefix(xml)
-      if (file.name.startsWith('xl/worksheets/')) next = trimBlankCells(next).replace(/<drawing [^>]*\/>|<tableParts[^>]*>.*?<\/tableParts>/gs, '')
+      if (file.name.startsWith('xl/worksheets/')) next = keepTextResults(trimBlankCells(next)).replace(/<drawing [^>]*\/>|<tableParts[^>]*>.*?<\/tableParts>/gs, '')
+      if (file.name === 'xl/workbook.xml') next = safeNames(next)
       if (next === xml) continue
       zip.file(file.name, next)
       changed = true

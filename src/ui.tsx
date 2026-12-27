@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { columnCount } from './docx/parseDocx'
 import { baseName, download } from './download'
 import { sheetsToXlsx, type Mark, type Sheet } from './excel/xlsx'
 import { documentToMarkdown } from './extract/documentToMarkdown'
@@ -107,7 +108,7 @@ export function ExportButtons({
   onExported?: () => void
 }) {
   const [busy, setBusy] = useState(false)
-  const [pushed, setPushed] = useState<{ url: string; sheets: Sheet[] } | null>(null)
+  const [pushed, setPushed] = useState<{ url: string; sheets: Sheet[]; partial?: boolean } | null>(null)
   const [err, setErr] = useState('')
   // an edit made while the export was running is not in it, so it still counts as unexported
   const latest = useRef(sheets)
@@ -118,17 +119,22 @@ export function ExportButtons({
     if (latest.current === sheets) onExported?.()
   }
   const downloadXlsx = async () => {
-    download(await sheetsToXlsx(sheets), title + '.xlsx')
-    exported()
+    setErr('')
+    try {
+      download(await sheetsToXlsx(sheets), title + '.xlsx')
+      exported()
+    } catch (e) {
+      setErr('Không tạo được file Excel. ' + (e as Error).message)
+    }
   }
   const push = async () => {
     setBusy(true)
     setErr('')
     try {
       const r = await pushToGoogleSheet(title, sheets)
-      setPushed({ url: r.url, sheets })
+      setPushed({ url: r.url, sheets, partial: r.partial })
       if (r.warning) setErr(r.warning)
-      exported()
+      if (!r.partial) exported()
     } catch (e) {
       setErr((e as Error).message)
     } finally {
@@ -152,7 +158,7 @@ export function ExportButtons({
       {pushed && (
         <a href={pushed.url} target="_blank" rel="noreferrer">
           {/* the data changed since the push: that Google Sheet does not have the changes */}
-          {pushed.sheets === sheets ? 'Mở Google Sheet' : 'Mở bản đã đẩy trước đó'}
+          {pushed.partial ? 'Mở bản chưa đủ dữ liệu' : pushed.sheets === sheets ? 'Mở Google Sheet' : 'Mở bản đã đẩy trước đó'}
         </a>
       )}
       {err && <span className="error">{err}</span>}
@@ -247,7 +253,7 @@ export function Preview({
   onCellSelect?: (row: number, col: number, trigger: HTMLElement) => void
 }) {
   if (!rows.length) return <p className="muted">(trống)</p>
-  const width = Math.max(...rows.map((r) => r.length))
+  const width = columnCount(rows)
   const markAt = (r: number, c: number) => marks.filter((m) => m.row === r && m.col === c)
   return (
     <div className="scroll">
@@ -310,6 +316,9 @@ export function Preview({
   )
 }
 
+/** Rows of data: without the title, blank and header lines. */
+const dataRows = (s: Sheet) => s.rows.filter((r, i) => r.length && !(s.hasTitle && i === 0) && !s.headerRows.includes(i)).length
+
 export function SheetList({
   sheets,
   max,
@@ -331,7 +340,7 @@ export function SheetList({
               <span>
                 Sheet <b>{s.name}</b>
               </span>
-              <span className="muted">{s.rows.length} dòng</span>
+              <span className="muted">{dataRows(s)} dòng</span>
               {!!s.marks?.length && <span className="error">{s.marks.length} ô cần xem</span>}
             </span>
             <ChevronIcon />
@@ -363,8 +372,25 @@ export function MultiPick({
   value: string[]
   onChange: (v: string[]) => void
 }) {
+  const ref = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    const close = (e: Event) => {
+      if (!ref.current?.open) return
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== 'Escape') return
+        if (ref.current.contains(document.activeElement)) ref.current.querySelector('summary')?.focus()
+      } else if (ref.current.contains(e.target as Node)) return
+      ref.current.open = false
+    }
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', close)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('keydown', close)
+    }
+  }, [])
   return (
-    <details className="pick">
+    <details className="pick" ref={ref}>
       <summary>
         <span>
           {label}: {value.length ? `${value.length} đã chọn` : 'Tất cả'}

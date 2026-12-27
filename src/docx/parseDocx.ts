@@ -16,12 +16,29 @@ export interface Section {
 // "I. Hình sự", "II - Hành chính", "1. Dân sự"
 export const ROMAN = /^\s*([IVXLC]+)\s*[.)\-:–]\s*\S/
 export const ARABIC = /^\s*(\d{1,2})\s*[.)\-:–]\s*\S/
+// Quốc hiệu, tiêu ngữ, nơi nhận and signatures: tables used for layout, matched without accents
+const LAYOUT_LINE = /^\W*(?:cong hoa xa hoi|dang cong san viet nam|doc lap\s*[-–—]\s*tu do|noi nhan\s*:)/m
+/** The first row says so, as data can hold the same words ("1 Độc Lập - Hà Nội"). */
+/** "Số hồ sơ | Người nhận | Ký, ghi rõ họ tên" is a register to sign, not a signature block. */
+const signColumn = (head: string[]) => head.some((c) => SIGN.test(fold(c))) && head.some((c) => c.trim() && !SIGN.test(fold(c)))
+const SIGN = /^\W*(?:(?:chu |da )?ky|dong dau)\b/
+const isLayoutTable = (rows: Table) =>
+  !rows.some((r) => r.some((c) => CASE_NUMBER.test(c.normalize('NFC')))) &&
+  (LAYOUT_LINE.test(fold((rows[0] ?? []).join('\n'))) || (/^\W*(?:chu )?ky\b.*ghi ro ho/m.test(fold(rows.flat().join('\n'))) && !signColumn(rows[0])))
+// "A. Người giữ chức vụ", "B.1. Văn bản đến"
+const LETTER = /^\s*[A-Z](?:\.\d{1,2})*\s*[.)]\s*\S/
 
 const kids = (el: Element, name?: string) =>
   Array.from(el.childNodes).filter(
     (n): n is Element => n.nodeType === 1 && (!name || (n as Element).localName === name),
   )
 const child = (el: Element | undefined, name: string) => (el ? kids(el, name)[0] : undefined)
+/** Children in document order, also those wrapped in content controls (w:sdt). */
+const unwrapped = (el: Element, ...names: string[]): Element[] =>
+  kids(el).flatMap((c) => {
+    if (c.localName === 'sdt') return unwrapped(child(c, 'sdtContent') ?? c, ...names)
+    return c.localName === 'customXml' ? unwrapped(c, ...names) : names.includes(c.localName) ? [c] : []
+  })
 const attr = (el: Element | undefined, name: string) =>
   el?.getAttribute('w:' + name) ?? el?.getAttribute(name) ?? null
 
@@ -34,7 +51,9 @@ function textOf(el: Element): string {
       if (ln === 't') out += c.textContent ?? ''
       else if (ln === 'tab') out += ' '
       else if (ln === 'br' || ln === 'cr') out += '\n'
-      else if (ln === 'delText' || ln === 'instrText') continue
+      else if (ln === 'noBreakHyphen') out += '-'
+      // deleted or moved-away text, field codes, and the second copy of a text box for old Word versions
+      else if (ln === 'delText' || ln === 'instrText' || ln === 'moveFrom' || ln === 'Fallback') continue
       else {
         walk(c)
         if (ln === 'p') out += '\n'
@@ -98,13 +117,14 @@ function parseTable(tbl: Element): { rows: Table; spanRows: Set<number> } {
   const spanRows = new Set<number>() // rows that are a single cell spanning the whole table
   const gridCols = kids(child(tbl, 'tblGrid') ?? tbl, 'gridCol').length
   let inData = false // passed the first row numbered "1", "2"... in column 1
-  for (const tr of kids(tbl, 'tr')) {
+  const mergeStart: number[] = [] // by column: the row where the vertical merge began
+  const below: [number, number][] = [] // merged cells whose merge began under the first row
+  for (const tr of unwrapped(tbl, 'tr')) {
+    if (child(child(tr, 'trPr'), 'del')) continue // row deleted with tracked changes
     const row: string[] = []
     let own = false // row has at least one cell that is not a vertical-merge continuation
-    const cells = kids(tr, 'tc').concat(
-      // cells wrapped in content controls
-      kids(tr, 'sdt').flatMap((s) => kids(child(s, 'sdtContent') ?? s, 'tc')),
-    )
+    const merged: number[] = []
+    const cells = unwrapped(tr, 'tc')
     // gridBefore: leading empty grid columns
     const before = Number(attr(child(child(tr, 'trPr'), 'gridBefore'), 'val') ?? 0)
     for (let i = 0; i < before; i++) row.push('')
@@ -114,20 +134,31 @@ function parseTable(tbl: Element): { rows: Table; spanRows: Set<number> } {
       const vm = child(tcPr, 'vMerge')
       const col = row.length
       let text = textOf(tc)
-      if (vm && attr(vm, 'val') !== 'restart') text = inData ? (rows[rows.length - 1]?.[col] ?? '') : ''
-      else own = true
+      if (vm && attr(vm, 'val') !== 'restart') {
+        text = inData ? (rows[rows.length - 1]?.[col] ?? '') : ''
+        if (mergeStart[col] > 0) merged.push(col)
+      } else {
+        own = true
+        mergeStart[col] = rows.length
+      }
       row.push(text)
       for (let i = 1; i < span; i++) row.push('')
     }
     inData ||= /^\d+\.?$/.test(row[0] ?? '')
     if (rows.length && (!own || (!inData && row.every((c) => !c)))) continue
     if (cells.length === 1 && Math.max(gridCols, row.length) > 1 && row[0]) spanRows.add(rows.length)
+    for (const col of merged) below.push([rows.length, col])
     rows.push(row)
   }
-  const width = Math.max(0, ...rows.map((r) => r.length))
+  // a list without numbers: only its first row is the header
+  if (!inData) for (const [r, c] of below) rows[r][c] ||= rows[r - 1][c]
+  const width = columnCount(rows)
   for (const r of rows) while (r.length < width) r.push('')
   return { rows, spanRows }
 }
+
+/** Not Math.max(...rows): a list of 130 000 rows overflows the call stack. */
+export const columnCount = (rows: Table) => rows.reduce((n, r) => Math.max(n, r.length), 0)
 
 export const isSectionRow = (text: string) =>
   ROMAN.test(text) ||
@@ -153,10 +184,19 @@ export function onlyText(row: string[]): string {
 export const isColumnNumbers = (row: string[]) =>
   row.length > 1 && row.every((c, k) => c.trim() === String(k + 1))
 
-const numbered = (row: string[]) => /^\d+\.?$/.test((row[0] ?? '').trim()) && !isColumnNumbers(row)
+export const numbered = (row: string[]) => /^\d+\.?$/.test((row[0] ?? '').trim()) && !isColumnNumbers(row)
+
+/** A case whose STT was left blank: "| 9901/2025/TLST-DS | …", "| 9921 ngày 10/10/2026 | …". */
+const CASE_NUMBER = /^\s*[1-9]\d*\s*(?:\/\s*\d{4}\s*\/|[\s,;]\s*(?:ngày\s*)?\d{1,2}\/\d{1,2}\/\d{4})/i
+export const isDataRow = (row: string[]) => numbered(row) || (!row[0]?.trim() && row.some((c) => CASE_NUMBER.test(c.normalize('NFC'))))
+
+/** "1 | 2 | 3" numbers the columns, unless case 2 follows it: then it is case 1. */
+const numberedAt = (rows: Table, i: number) =>
+  numbered(rows[i]) || (rows[i].length <= 5 && isColumnNumbers(rows[i]) && !!rows[i + 1] && numbered(rows[i + 1]) && Number.parseInt(rows[i + 1][0]) === 2)
+export const startsData = (rows: Table, i: number) => isDataRow(rows[i]) || numberedAt(rows, i)
 
 export function firstDataRow(rows: Table, end: number, start = 0) {
-  while (start < end && !numbered(rows[start])) start++
+  while (start < end && !startsData(rows, start)) start++
   return start
 }
 
@@ -200,17 +240,7 @@ export function documentXmlToItems(xml: string): Item[] {
   const body = doc.getElementsByTagName('w:body')[0]
   if (!body) throw new Error('File Word không hợp lệ (không có w:body)')
 
-  // flatten body, unwrapping content controls (w:sdt)
-  const blocks: Element[] = []
-  const flat = (el: Element) => {
-    for (const c of kids(el)) {
-      if (c.localName === 'sdt') flat(child(c, 'sdtContent') ?? c)
-      else if (c.localName === 'p' || c.localName === 'tbl') blocks.push(c)
-    }
-  }
-  flat(body)
-
-  const items: Item[] = blocks.map((b) => {
+  const items: Item[] = unwrapped(body, 'p', 'tbl').map((b) => {
     if (b.localName === 'tbl') return { kind: 't', ...parseTable(b) }
     const text = textOf(b)
     const h = headingOf(b, text)
@@ -227,7 +257,7 @@ export function documentXmlToItems(xml: string): Item[] {
 export function judgeOf(title: string): string | undefined {
   const text = title.normalize('NFC').replace(/\s+/g, ' ').trim()
   const label = /^(\p{L}+ \p{L}+) ?:? /u.exec(fold(text))
-  const name = label && editDistance(label[1], 'tham phan') <= 1 && text.slice(label[0].length).replace(/ ?\([^)]*\)$/, '').replace(/[ .:;,-]+$/, '')
+  const name = label && editDistance(label[1], 'tham phan') <= 1 && text.slice(label[0].length).replace(/ ?\([^)]*\)$/, '').replace(/ ?[-–—:] ?\d+ (?:hồ sơ|vụ|án|việc)(?!\p{L}).*$/iu, '').replace(/[ .:;,-]+$/, '')
   // every word starts with a capital: "Thẩm phán đã nghỉ hưu" is not a name
   return name && /^\p{Lu}[\p{L}.]*(?: \p{Lu}[\p{L}.]*){0,7}$/u.test(name) ? titleCase(name) : undefined
 }
@@ -248,7 +278,9 @@ type TableItem = Extract<Item, { kind: 't' }>
  * "THẨM PHÁN NGUYỄN VĂN A" above that judge's cases, as a row or a paragraph, is a group inside one list:
  * drop the title and write the name into a "THẨM PHÁN" column of every case below it, across page breaks.
  */
-function assignJudges(items: Item[]): Item[] {
+function assignJudges(source: Item[]): Item[] {
+  // the title of a judge's group may use a heading style
+  const items = source.map((i): Item => (i.kind === 'h' && judgeOf(i.h.title) ? { kind: 'p', text: i.h.title } : i))
   if (!items.some((i) => (i.kind === 'p' ? !!judgeOf(i.text) : i.kind === 't' && i.rows.some((r) => judgeOfRow(r, !!i.confs))))) return items
 
   const out: Item[] = []
@@ -287,11 +319,11 @@ function assignJudges(items: Item[]): Item[] {
     // Header: the lines above the first case or judge. A later page has one only if it repeats the "STT" line.
     const sameHeader = (r: string[]) => !!list?.header.length && r.join('|') === list.header[0].join('|')
     const isSection = (r: string[], i: number) => spanRows.has(i) && isSectionRow(r[0] ?? '')
-    let head = rows.findIndex((r, i) => numbered(r) || isJudgeRow(r) || isSection(r, i))
+    let head = rows.findIndex((r, i) => startsData(rows, i) || isJudgeRow(r) || isSection(r, i))
     if (head < 0) head = Math.min(1, rows.length)
     if (list && head > 0 && !isListHeader(rows[0]) && !sameHeader(rows[0])) head = 0
     const header = rows.slice(0, head)
-    const firstCase = rows.slice(head).find(numbered)
+    const firstCase = rows.find((_, i) => i >= head && numberedAt(rows, i))
     if (list && head > 0 && textBetween && !fresh && /^0*1\.?$/.test(firstCase?.[0]?.trim() ?? '') && list.last >= 1 && !isJudgeRow(rows[head])) {
       // another list with its own title, header and numbering
       judge = ''
@@ -326,12 +358,12 @@ function assignJudges(items: Item[]): Item[] {
       }
       const section = isSection(r, i)
       if (section) newSection()
-      if (numbered(r)) {
+      if (numberedAt(rows, i)) {
         list!.last = Number.parseInt(r[0])
         fresh = false
       }
       const cells = [...r, ...Array(Math.max(0, width - r.length)).fill('')]
-      const isCase = numbered(r) || r.slice(1).filter((v) => v.trim()).length >= 2 // not a signature or a total
+      const isCase = isDataRow(r) || r.slice(1).filter((v) => v.trim()).length >= 2 // not a signature or a total
       if (isListHeader(r)) {
         // a second list lower in the same sheet
         if (!fresh && /^0*1\.?$/.test(rows.slice(i + 1).find((x) => numbered(x) || isJudgeRow(x))?.[0]?.trim() ?? '')) judge = ''
@@ -356,7 +388,10 @@ export function buildSections(source: Item[]): Section[] {
   const sections: (Section & { level: number })[] = []
   let current: Section | null = null
   let lastPara = ''
+  let listTitle = '' // the last title-like line since the previous table, for lists above the first heading
   const hasHeadings = items.some((i) => i.kind === 'h')
+  // A scan without headings stays one list: its page title is misread in another way on each page.
+  let aboveHeadings = hasHeadings || !items.some((i) => i.kind === 't' && i.confs)
   const open = (title: string, level = 0) => {
     sections.push({ title, tables: [], level })
     current = sections[sections.length - 1]
@@ -367,23 +402,28 @@ export function buildSections(source: Item[]): Section[] {
     return section.confs[index]
   }
   let pendingHeader: Table | undefined
-  const addTable = (t: Table, c?: TableConfs, minRows = 2) => {
+  const addTable = (t: Table, c?: TableConfs, minRows = 2, inSection = false) => {
     const prev = current?.tables.at(-1)
+    // numbered from 1 again: another list, not the next page of the previous one
+    const restarts = aboveHeadings && !inSection && /^0*1\.?$/.test(t.find(numbered)?.[0].trim() ?? '')
     // table split across pages: no header, first cell is a row number, same width → continue previous
-    if (current && prev && t.length && numbered(t[0]) && t[0].length === prev[0].length) {
+    if (current && prev && t.length && !(restarts && listTitle) && numbered(t[0]) && t[0].length === prev[0].length) {
       const index = current.tables.length - 1
       if (c || current.confs?.[index]) {
         const prevC = tableConfs(current, index)
         while (prevC.length < prev.length) prevC.push([])
-        prevC.push(...(c ?? t.map(() => [])))
+        for (const row of c ?? t.map(() => [])) prevC.push(row)
       }
-      prev.push(...t)
+      for (const row of t) prev.push(row)
       return
     }
-    // a real data table has a header plus at least one row; 1-row tables are letterheads/signatures
-    if (t.length < minRows) return
-    if (!current) {
-      if (hasHeadings) return // tables above the first heading: letterhead (cơ quan / quốc hiệu)
+    // a real data table has a header plus at least one row; 1-row tables without a number are letterheads/signatures
+    if (t.length < minRows && !(t.length && numbered(t[0]) && /\p{L}/u.test(t[0].slice(1).join('')))) return
+    // Above the first heading a table under a title is a section; a scan may misread the quốc hiệu, so there only a numbered list is
+    if (aboveHeadings && !inSection && (isListHeader(t[0]) || t.some(numbered) || (!c && lastPara && !isLayoutTable(t)))) {
+      if (!prev || listTitle || restarts || t[0].join('|') !== prev[0].join('|')) open(listTitle || (lastPara.length <= 120 ? lastPara : ''))
+    } else if (!current) {
+      if (hasHeadings || (!isListHeader(t[0]) && !t.some(numbered) && isLayoutTable(t))) return // letterhead (cơ quan / quốc hiệu)
       open(lastPara.length <= 120 ? lastPara : '')
     }
     current!.tables.push(t.slice())
@@ -393,11 +433,13 @@ export function buildSections(source: Item[]): Section[] {
   for (const it of items) {
     if (it.kind === 'h') {
       pendingHeader = undefined
+      aboveHeadings = false
       open(it.h.title, it.h.level)
       continue
     }
     if (it.kind === 'p') {
       if (it.text) lastPara = it.text
+      if (it.text.length <= 120 && (isSectionRow(it.text) || LETTER.test(it.text))) listTitle = it.text
       continue
     }
     const parts = sectionParts(it)
@@ -409,6 +451,7 @@ export function buildSections(source: Item[]): Section[] {
       } else {
         addTable(it.rows, it.confs)
       }
+      listTitle = ''
       continue
     }
     const prev = (current as Section | null)?.tables.at(-1)
@@ -432,8 +475,10 @@ export function buildSections(source: Item[]): Section[] {
         [...header, ...it.rows.slice(start, end)],
         it.confs && [...(headerC ?? []), ...it.confs.slice(start, end)],
         hasNumber ? 1 : 2,
+        true,
       )
     }
+    listTitle = ''
   }
 
   // Headings without tables are dropped, except siblings of table headings
@@ -456,14 +501,16 @@ export async function readDocxItems(data: ArrayBuffer | Uint8Array): Promise<Ite
 }
 
 async function readDocumentXml(data: ArrayBuffer | Uint8Array): Promise<string> {
-  const zip = await JSZip.loadAsync(data)
+  const zip = await JSZip.loadAsync(data).catch((cause) => {
+    throw new Error('Không đọc được file Word. File có thể bị hỏng hoặc được bảo vệ bằng mật khẩu.', { cause })
+  })
   const xml = await zip.file('word/document.xml')?.async('string')
   if (!xml) throw new Error('Không đọc được nội dung Word (chỉ hỗ trợ .docx)')
   return xml
 }
 
 // "I. ", "1. ", multi-level "1.1. " / "2.2) "
-const NUM_PREFIX = /^\s*(?:([IVXLC]+|\d{1,2})\s*[.)\-:–]\s*)+/
+const NUM_PREFIX = /^\s*(?:(?:([IVXLC]+|\d{1,2})\s*[.)\-:–]\s*)+|[A-Z](?:\.\d{1,2})*\s*[.)]\s+)/
 
 /**
  * Sheet names "1. …", "2. …" without the title's own numbering. Excel (maxLen 31): illegal chars removed and,
@@ -491,7 +538,7 @@ export function sheetNames(titles: string[], maxLen = 31): string[] {
       const parts = name.split(' ')
       while (parts.length > 2 && parts.join(' ').length > maxLen) parts.pop()
       while (parts.length > 2 && /^(\d+|trước|sau|từ|đến|ngày|và|của|theo)$/i.test(parts.at(-1)!)) parts.pop()
-      name = parts.join(' ').slice(0, maxLen).trim()
+      name = parts.join(' ').slice(0, maxLen).trim().replace(/'+$/, '') // Excel refuses a quote at the end
     }
     for (let k = 2; used.has(name.toLowerCase()); k++) name = name.slice(0, maxLen - 4) + ` (${k})`
     used.add(name.toLowerCase())

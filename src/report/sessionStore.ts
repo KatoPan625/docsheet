@@ -47,7 +47,7 @@ export type SessionSaveResult =
   | { status: 'error'; message: string }
 
 export type SessionClaimResult =
-  | { status: 'claimed'; token: string }
+  | { status: 'claimed'; token: string; session: StoredSession }
   | { status: 'conflict' }
   | { status: 'empty' }
   | { status: 'error'; message: string }
@@ -56,7 +56,7 @@ export interface SessionStore {
   load: () => Promise<SessionLoadResult>
   save: (files: Converted[], token: string, opts?: { force?: boolean }) => Promise<SessionSaveResult>
   claim: (expectedToken: string, newToken: string) => Promise<SessionClaimResult>
-  clear: () => Promise<void>
+  clear: (expectedToken?: string) => Promise<void>
 }
 
 export function loadSessionEnabled(storage?: Storage): boolean {
@@ -307,12 +307,19 @@ function openSessionDb(idb: IDBFactory): Promise<IDBDatabase> {
   })
 }
 
-function deleteRecordSafe(db: IDBDatabase): Promise<void> {
+function deleteRecordSafe(db: IDBDatabase, expectedToken?: string): Promise<void> {
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(SESSION_STORE_NAME, 'readwrite')
       const store = tx.objectStore(SESSION_STORE_NAME)
-      store.delete(SESSION_RECORD_KEY)
+      if (expectedToken === undefined) store.delete(SESSION_RECORD_KEY)
+      else {
+        // Another tab can claim the session before this transaction starts.
+        const req = store.get(SESSION_RECORD_KEY)
+        req.onsuccess = () => {
+          if (req.result?.token === expectedToken) store.delete(SESSION_RECORD_KEY)
+        }
+      }
       tx.oncomplete = () => resolve()
       tx.onerror = () => resolve()
       tx.onabort = () => resolve()
@@ -444,6 +451,7 @@ export function createSessionStore(opts?: { idb?: IDBFactory | null; now?: () =>
       const ts = now()
       return await new Promise<SessionClaimResult>((resolve) => {
         let result: SessionClaimResult | null = null
+        let session: StoredSession | undefined
         let tx: IDBTransaction
         try {
           tx = db!.transaction(SESSION_STORE_NAME, 'readwrite')
@@ -464,7 +472,8 @@ export function createSessionStore(opts?: { idb?: IDBFactory | null; now?: () =>
             return
           }
           try {
-            const putReq = store.put({ ...existing, token: newToken }, SESSION_RECORD_KEY)
+            session = { ...existing, token: newToken }
+            const putReq = store.put(session, SESSION_RECORD_KEY)
             putReq.onerror = () => {
               result = { status: 'error', message: formatStorageError(putReq.error) }
             }
@@ -476,7 +485,9 @@ export function createSessionStore(opts?: { idb?: IDBFactory | null; now?: () =>
           result = { status: 'error', message: formatStorageError(getReq.error) }
         }
         tx.oncomplete = () => {
-          resolve(result ?? { status: 'claimed', token: newToken })
+          if (result) resolve(result)
+          else if (session) resolve({ status: 'claimed', token: newToken, session })
+          else resolve({ status: 'error', message: formatStorageError(tx.error) })
         }
         tx.onerror = () => {
           resolve(result ?? { status: 'error', message: formatStorageError(tx.error) })
@@ -492,13 +503,13 @@ export function createSessionStore(opts?: { idb?: IDBFactory | null; now?: () =>
     }
   }
 
-  const clear = async (): Promise<void> => {
+  const clear = async (expectedToken?: string): Promise<void> => {
     const idb = getIdb()
     if (!idb) return
     let db: IDBDatabase | null = null
     try {
       db = await openSessionDb(idb)
-      await deleteRecordSafe(db)
+      await deleteRecordSafe(db, expectedToken)
     } catch {
       // ignore unavailable IndexedDB on clear
     } finally {

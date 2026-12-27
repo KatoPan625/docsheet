@@ -145,21 +145,26 @@ export const COURT_REPORT = compileTemplate(COURT_CONFIG)
 /** Find role columns from the header lines (a 2-line header is read top + bottom). */
 export function detectRoles(header: string[][], t: Template = COURT_REPORT): Roles {
   const width = Math.max(0, ...header.map((r) => r.length))
-  const cols = Array.from({ length: width }, (_, c) => norm(header.map((r) => r[c] ?? '').join(' ')))
+  const cols = Array.from({ length: width }, (_, c) => {
+    const col = norm(header.map((r) => r[c] ?? '').join(' '))
+    return /(?<!\p{L})số(?:,? (?:và )?ngày)? tl(?:st|pt)?(?!\p{L})/u.test(col) ? `${col} (số thụ lý)` : col // "Số TL"
+  })
   const foldedCols = cols.map(fold)
-  const find = (keys: string[]) => {
+  // "Tòa án thụ lý" names who took the case, not its number
+  const who = (s: string) => /^(?:toa|co quan|don vi|noi|nguoi|tham phan|can bo|thu ky)\b(?!.*\bso\b(?! tham))/.test(fold(s))
+  const find = (keys: string[], number = false) => {
     for (const k of keys) {
-      const i = cols.findIndex((c) => c.includes(k))
+      const i = cols.findIndex((c) => c.includes(k) && !(number && who(c) && !who(k)))
       if (i >= 0) return i
     }
     for (const k of keys) {
       const fk = fold(k)
-      const i = foldedCols.findIndex((c) => c.includes(fk))
+      const i = foldedCols.findIndex((c) => c.includes(fk) && !(number && who(c) && !who(k)))
       if (i >= 0) return i
     }
     return -1
   }
-  let caseNo = find(t.columns.caseNo)
+  let caseNo = find(t.columns.caseNo, true)
   // Separate "SỐ THỤ LÝ" and "NGÀY THỤ LÝ" columns: the number identifies a case, not the date.
   if (caseNo >= 0 && !/\bso\b/.test(foldedCols[caseNo])) {
     const number = foldedCols.findIndex((c) => c.includes('so thu ly'))

@@ -2,7 +2,10 @@ import {
   ARABIC,
   ROMAN,
   buildSections,
+  editDistance,
   fold,
+  isDataRow,
+  isListHeader,
   reportInfoFromLines,
   type CellOcr,
   type Item,
@@ -12,6 +15,8 @@ import {
   type TableConfs,
   type WordColumns,
 } from '../docx/parseDocx'
+import { detectRoles } from '../report/template'
+import { normalizeOcrCellText } from './ocrImage'
 
 export interface TextBox {
   str: string
@@ -39,6 +44,7 @@ export interface VLine {
 }
 
 export interface PageLayout {
+  fromOcr?: boolean
   width: number
   height: number
   items: TextBox[]
@@ -234,6 +240,9 @@ function isLineWrapped(
 
 function joinWrappedPair(prevText: string, prevTrailingSpace: boolean, curText: string): string {
   const curFirst = curText.split(/\s/)[0] ?? ''
+  // a year that a narrow cell cuts: "10/10/202" + "6", but not "12/3/20" + "26/4/21"
+  const year = /\d\/\d{1,2}\/(\d{1,3})$/.exec(prevText)
+  if (year && /^(?:19|20)\d\d$/.test(year[1] + (/^\d+(?![\d/])/.exec(curText)?.[0] ?? ''))) return prevText + curText
   if (!prevTrailingSpace) {
     if (/\S[/-]$/.test(prevText)) return prevText + curText
     if (
@@ -299,6 +308,12 @@ function analyzeCell(
         text = box.str
       } else {
         const gap = box.x - (prev.x + prev.w)
+        // Simulated bold paints the same run again a fraction of a point away.
+        if (
+          prev.conf === undefined && box.conf === undefined && prev.str === box.str &&
+          prev.w === box.w && prev.h === box.h && gap < 0 &&
+          box.x - prev.x <= 0.5 && Math.abs(box.y - prev.y) <= 0.5
+        ) continue
         const minH = Math.min(prev.h || 10, box.h || 10)
         const hasEdgeSpace = /\s$/.test(text) || /^\s/.test(box.str)
         if (!hasEdgeSpace && gap > Math.max(1.0, minH * 0.12)) text += ' '
@@ -539,11 +554,13 @@ function mergeCellOcr(a: CellOcr | undefined, b: CellOcr | undefined): CellOcr |
   return scores.length ? { src, conf: Math.min(...scores) } : { src }
 }
 
+const idPrefix = (v = '') => /^(\p{L}+[-_]?)\d+$/u.exec(v)?.[1]
+
 function extractTables(page: PageLayout, pageIndex: number): { tables: TableCandidate[]; usedItems: Set<number> } {
   const grids = findTableGrids(page.hLines, page.vLines)
   const usedItems = new Set<number>()
   if (!grids.length) return { tables: [], usedItems }
-  const fromOcr = page.items.some((box) => box.conf !== undefined)
+  const fromOcr = page.fromOcr || page.items.some((box) => box.conf !== undefined)
 
   const tables: TableCandidate[] = []
 
@@ -551,6 +568,10 @@ function extractTables(page: PageLayout, pageIndex: number): { tables: TableCand
     const { left, right, top, bottom, xs, ys } = grid
     const R = ys.length - 1
     const C = xs.length - 1
+    // A page frame must not claim the text of the ruled table inside it.
+    if (R === 1 && C === 1 && grids.some((g) =>
+      g.cells.length > 1 && g.left > left && g.right < right && g.top > top && g.bottom < bottom
+    )) continue
     const owner: (CellBox | null)[][] = Array.from({ length: R }, () => new Array<CellBox | null>(C).fill(null))
     for (const gc of grid.cells) {
       const cell: CellBox = { r0: gc.r0, r1: gc.r1, c0: gc.c0, c1: gc.c1, items: [] }
@@ -616,7 +637,7 @@ function extractTables(page: PageLayout, pageIndex: number): { tables: TableCand
           rMetric.push(res.metric)
         }
       }
-      inData ||= /^\d+\.?$/.test(row[0] ?? '')
+      inData ||= /^\d+\.?$/.test(row[0] ?? '') || !!idPrefix(row[0])
       if (rows.length && (!own || (!inData && row.every((v) => !v)))) continue
       if (rowCells.size === 1) {
         const only = [...rowCells][0]
@@ -629,7 +650,7 @@ function extractTables(page: PageLayout, pageIndex: number): { tables: TableCand
 
     if (!rows.length) continue
     let headerCount = rows.findIndex((r) => /^\d+\.?$/.test(r[0] ?? ''))
-    if (headerCount < 0) headerCount = rows.length > 0 ? 1 : 0
+    if (headerCount < 0) headerCount = idPrefix(rows[0][0]) ? 0 : 1
     const widths = xs.slice(1).map((x, i) => (x - xs[i]) / (right - left))
     tables.push({ top, bottom, left, right, rows, confs, spanRows, headerCount, rowMetrics, widths, pageIndex })
   }
@@ -775,7 +796,7 @@ function isPageNumber(line: TextLine, pageHeight: number): boolean {
   )
 }
 
-function removeRepeatedHeaderFooter(pageLines: TextLine[][], pageHeights: number[]): TextLine[][] {
+function removeRepeatedHeaderFooter(pageLines: TextLine[][], pageHeights: number[], firstTable: number): TextLine[][] {
   if (pageLines.length < 2) {
     return pageLines.map((lines, idx) => lines.filter((l) => !isPageNumber(l, pageHeights[idx])))
   }
@@ -789,17 +810,18 @@ function removeRepeatedHeaderFooter(pageLines: TextLine[][], pageHeights: number
     }
   })
 
-  const repeated = (l: TextLine) => {
+  /** Repeated on nearly every page. The first copy at the top stays: it can be the title of the list, unless that has begun. */
+  const repeated = (l: TextLine, page: number) => {
     const t = l.text.trim()
     const pages = new Set<number>()
     for (const e of entries) {
       if (e.text === t && Math.abs(e.y - l.y) <= 3) pages.add(e.page)
     }
-    return pages.size >= minPages
+    return pages.size >= minPages && (page !== Math.min(...pages) || l.y > pageHeights[page] / 2 || (firstTable >= 0 && page > firstTable))
   }
 
   return pageLines.map((lines, idx) =>
-    lines.filter((l) => !isPageNumber(l, pageHeights[idx]) && !repeated(l)),
+    lines.filter((l) => !isPageNumber(l, pageHeights[idx]) && !repeated(l, idx)),
   )
 }
 
@@ -874,6 +896,10 @@ export function pagesToItems(pages: PageLayout[]): Item[] {
   return layoutPages(pages).items
 }
 
+/** Also misread, with dots or in full: "ST", "S.T.T", "TT.", "Số thứ tự". */
+const isSttRow = (row: string[]) => /^(?:s\s*t|(?:so\s*)?tt$|(?:so\s+)?thu\s+tu\b)/.test(fold(row[0] ?? '').replace(/[.:]/g, '').trim())
+/** "SIT", "5TT" on a scan. */
+const nearStt = (cell = '') => editDistance(fold(cell).trim(), 'stt') <= 1
 const rowNumber = (v = '') => (/^\d+\.?$/.test(v) ? Number.parseInt(v) : 0)
 
 /** Row numbers a scan misread ("11" as "là", "40" as "140"), restored when the rows around them leave only one answer. */
@@ -900,11 +926,24 @@ export function repairRowNumbers(tables: Pick<TableCandidate, 'rows' | 'confs' |
     starts = below ? [0, ...(end ? [end] : [])] : []
     list = []
   }
+  let width = 0
+  let other = false // under another heading the numbers are codes ("Mã NV")
   for (const t of tables) {
     for (const [i, row] of t.rows.entries()) {
-      const header = /^s\s*t/i.test(row[0]?.trim() ?? '')
-      const ocr = t.confs[i]?.some((c) => c)
+      const ocr = !!t.confs[i]?.some((c) => c)
       if (ocr && /^s\s*t\s*t?$/i.test(row[0]?.trim() ?? '')) row[0] = 'STT' // "ST", "ST T": the narrow column cuts the word
+      const header = isSttRow(row) || (ocr && isListHeader([normalizeOcrCellText(row[0])]))
+      if (!i) {
+        const cell = row[0].trim()
+        const same = row.length === width
+        // not a misread "STT" ("SIT"), nor a misread number on a next page ("4l", "là")
+        const heading: boolean = !header && /\p{L}/u.test(cell) && !nearStt(cell) && !(same && !other && cell.length <= 3)
+        if (!same || heading) close(false)
+        other = heading || (same && other)
+        width = row.length
+      }
+      if (header) other = false
+      if (other) continue
       if (header || !ocr || row.slice(1).filter((v) => v.trim()).length < 2) close(header)
       else list.push(row)
     }
@@ -916,15 +955,21 @@ export function repairRowNumbers(tables: Pick<TableCandidate, 'rows' | 'confs' |
   }
 }
 
-export function layoutPages(pages: PageLayout[]) {
+export function layoutPages(pages: PageLayout[], mixed = false) {
   let margins: { left: number; right: number; top: number; bottom: number } | undefined
   const pageTables: TableCandidate[][] = []
   const rawLines: TextLine[][] = []
 
   for (const [index, page] of pages.entries()) {
     const { tables, usedItems } = extractTables(page, index)
+    const lines = groupOutsideLines(page.items, usedItems)
+    // A split row can combine text and OCR in one cell after the page break.
+    if (mixed && page.fromOcr) {
+      for (const table of tables) table.rows = table.rows.map((row) => row.map(normalizeOcrCellText))
+      for (const line of lines) line.text = normalizeOcrCellText(line.text)
+    }
     pageTables.push(tables)
-    rawLines.push(groupOutsideLines(page.items, usedItems))
+    rawLines.push(lines)
   }
 
   repairRowNumbers(pageTables.flat())
@@ -932,6 +977,7 @@ export function layoutPages(pages: PageLayout[]) {
   const cleanLines = removeRepeatedHeaderFooter(
     rawLines,
     pages.map((p) => p.height),
+    pageTables.findIndex((t) => t.length),
   )
 
   type Block =
@@ -999,7 +1045,9 @@ export function layoutPages(pages: PageLayout[]) {
     ) {
       let startRow = 0
       const fromOcr = t.confs.some((r) => r.some((c) => c !== undefined))
-      if (rowsMatch(lastTable.rows, t.rows, lastTable.headerCount, fromOcr)) {
+      // Without a numbered list the first row is only a guess at a header.
+      const fuzzy = fromOcr && (isSttRow(t.rows[0]) || nearStt(t.rows[0][0]) || t.rows.some((r) => rowNumber(r[0])))
+      if (rowsMatch(lastTable.rows, t.rows, lastTable.headerCount, fuzzy)) {
         startRow = lastTable.headerCount
       }
       const nextRows = t.rows.slice(startRow)
@@ -1012,8 +1060,12 @@ export function layoutPages(pages: PageLayout[]) {
         const isFirstSpan = t.spanRows.has(startRow)
         const prevIsData = /^\d+\.?$/.test(prevLast[0] ?? '') || lastTable.rows.length > lastTable.headerCount
         const normCell = (s: string) => s.replace(/\s+/g, ' ').trim()
+        // a case number under the one above is another case; one in a note is not
+        const top = lastTable.rows.slice(0, lastTable.headerCount)
+        const noCol = top.length ? detectRoles(top).caseNo : prevLast.findIndex((v, c) => c > 0 && isDataRow(['', v])) // no heading on a cut scan
+        const newCase = noCol > 0 && !firstNext[0].trim() && !!prevLast[noCol]?.trim() && isDataRow(['', firstNext[noCol] ?? ''])
         const isNewRowWithoutStt =
-          Boolean(firstNext[1]?.trim() && firstNext[2]?.trim()) ||
+          Boolean(firstNext[1]?.trim() && firstNext[2]?.trim()) || newCase ||
           firstNext.every((v, idx) => !v.trim() || normCell(v) === normCell(prevLast[idx] ?? ''))
         if (!isFirstSpan && prevIsData && !firstNext[0].trim() && firstNext.some((c) => c.trim()) && !isNewRowWithoutStt) {
           const nextFirstMetrics = t.rowMetrics[startRow] ?? []
@@ -1042,7 +1094,8 @@ export function layoutPages(pages: PageLayout[]) {
           if (nextRows.length > 1) lastTable.lastRowMetrics = t.rowMetrics[t.rowMetrics.length - 1] ?? []
           continue
         }
-        if (startRow > 0 || /^\d+\.?$/.test(firstNext[0] ?? '') || isFirstSpan) {
+        const prefix = idPrefix(firstNext[0])
+        if (startRow > 0 || /^\d+\.?$/.test(firstNext[0] ?? '') || newCase || isFirstSpan || (prefix && prefix === idPrefix(prevLast[0]))) {
           for (let r = 0; r < nextRows.length; r++) {
             if (t.spanRows.has(startRow + r)) lastTable.spanRows.add(lastTable.rows.length)
             lastTable.rows.push(nextRows[r])
@@ -1074,7 +1127,7 @@ export function layoutPages(pages: PageLayout[]) {
 }
 
 /** Parse PDF page layouts into sections and report header info. */
-export function parsePdfLayout(pages: PageLayout[], fileName?: string): { sections: Section[]; info: ReportInfo } {
+export function parsePdfLayout(pages: PageLayout[], fileName?: string, mixed = false): { sections: Section[]; info: ReportInfo } {
   const hasText = pages.some((p) => p.items.some((i) => i.str.trim().length > 0))
   if (!hasText) {
     throw new Error(
@@ -1084,7 +1137,7 @@ export function parsePdfLayout(pages: PageLayout[], fileName?: string): { sectio
     )
   }
 
-  const sections = buildSections(pagesToItems(pages))
+  const sections = buildSections(layoutPages(pages, mixed).items)
   if (!sections.some((s) => s.tables.length > 0)) {
     throw new Error('Không tìm thấy bảng có kẻ khung trong PDF')
   }

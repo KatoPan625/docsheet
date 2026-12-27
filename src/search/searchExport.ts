@@ -9,9 +9,11 @@ function isSttHeader(label: string): boolean {
 
 function uniqueHeaders(headers: string[]): string[] {
   const counts = new Map<string, number>()
+  const reserved = new Set(headers.map((h) => h.trim()))
   return headers.map((raw) => {
     const base = raw.trim() || 'Cột'
-    const n = (counts.get(base) ?? 0) + 1
+    let n = (counts.get(base) ?? 0) + 1
+    while (n > 1 && reserved.has(`${base} (${n})`)) n++
     counts.set(base, n)
     return n === 1 ? base : `${base} (${n})`
   })

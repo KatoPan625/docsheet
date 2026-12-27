@@ -8,7 +8,7 @@ import { useInitialFiles } from '../useInitialFiles'
 import { CornerEditor } from './CornerEditor'
 import { decodePage, detectCorners } from './decodePage'
 import type { Quad } from './photo'
-import { IMAGE_EXTS } from './decodeImage'
+import { decodeImage, IMAGE_EXTS } from './decodeImage'
 import { moveItem, outputFileName, splitSupportedImages, unsupportedFilesMessage } from './imageList'
 import { imagesToMarkdown } from './imagesToMarkdown'
 import { imagesToPdf } from './imagesToPdf'
@@ -20,6 +20,7 @@ interface ImageEntry {
   url: string
   thumbUrl?: string
   corners: Quad | null | undefined
+  broken?: boolean
 }
 
 const THUMB_MAX_EDGE = 160
@@ -65,6 +66,7 @@ async function makeThumbUrl(file: File, quad: Quad): Promise<string | null> {
 }
 
 interface MarkdownResult {
+  images: number
   text: string
   avgConfidence: number
 }
@@ -182,15 +184,16 @@ export function ImageTab({
         const before = itemsRef.current.find((it) => it.id === task.id)
         if (!before || before.corners !== undefined) continue
         let found: Quad | null = null
+        let broken = false
         try {
           found = await detectCorners(task.file)
         } catch {
-          found = null
+          broken = await decodeImage(task.file).then((b) => (b.close(), false), () => true)
         }
         if (!mountedRef.current) return
         const after = itemsRef.current.find((it) => it.id === task.id)
         if (!after || after.corners !== undefined) continue
-        updateItems(itemsRef.current.map((it) => (it.id === task.id ? { ...it, corners: found } : it)))
+        updateItems(itemsRef.current.map((it) => (it.id === task.id ? { ...it, corners: found, broken } : it)))
         if (found) await refreshThumb(task.id, task.file, found)
       }
     } finally {
@@ -298,10 +301,18 @@ export function ImageTab({
     return true
   }
 
+  // one unreadable image must not stop the others
+  const readable = items.filter((x) => !x.broken)
+  const canRun = () => {
+    if (isBusy || !items.length) return false
+    if (!readable.length) setError('Không đọc được ảnh nào trong danh sách. Hãy chọn ảnh khác.')
+    return readable.length > 0
+  }
+
   const runPdf = async () => {
-    if (!items.length || isBusy) return
-    const files = items.map((x) => x.file)
-    const corners = items.map((x) => x.corners)
+    if (!canRun()) return
+    const files = readable.map((x) => x.file)
+    const corners = readable.map((x) => x.corners)
     setBusy('pdf')
     setError('')
     setProgress(`Đang tạo PDF · Ảnh 1/${files.length}…`)
@@ -324,8 +335,14 @@ export function ImageTab({
   }
 
   const runExcel = async () => {
-    if (!items.length || isBusy) return
-    const snapshot = items.map((x) => ({ file: x.file, corners: x.corners }))
+    if (!canRun()) return
+    const broken = items.filter((x) => x.broken).map((x) => x.file.name)
+    if (broken.length) {
+      // without that page a row that runs on would be joined to the case of another page
+      setError(`Không đọc được ảnh: ${broken.join(', ')}. Hãy chụp lại, hoặc bỏ ảnh đó khỏi danh sách rồi lấy bảng lại.`)
+      return
+    }
+    const snapshot = readable.map((x) => ({ file: x.file, corners: x.corners }))
     const usedCorners: (Quad | null)[] = snapshot.map((x) => x.corners ?? null)
     const sources = snapshot.map((entry, i) => ({
       name: entry.file.name,
@@ -373,8 +390,8 @@ export function ImageTab({
   }
 
   const runMarkdown = async () => {
-    if (!items.length || isBusy) return
-    const sources = items.map((x) => ({
+    if (!canRun()) return
+    const sources = readable.map((x) => ({
       name: x.file.name,
       decode: () => decodePage(x.file, x.corners, { ocr: true }),
     }))
@@ -397,7 +414,7 @@ export function ImageTab({
             : `Đang đọc chữ · Ảnh ${idx}/${total}…`,
         )
       })
-      setMdResult({ text: res.markdown, avgConfidence: res.avgConfidence })
+      setMdResult({ text: res.markdown, avgConfidence: res.avgConfidence, images: sources.length })
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -410,7 +427,7 @@ export function ImageTab({
     if (!mdResult || !items.length) return
     download(
       new Blob([mdResult.text], { type: 'text/markdown;charset=utf-8' }),
-      outputFileName(items.map((x) => x.file.name), '.md'),
+      outputFileName(readable.map((x) => x.file.name), '.md'),
     )
   }
 
@@ -477,8 +494,8 @@ export function ImageTab({
                   <span className="img-name" title={it.file.name}>
                     {i + 1}. {it.file.name}
                   </span>
-                  <span className="img-status">
-                    {it.corners === undefined ? 'Đang tìm góc…' : it.corners ? 'Đã nắn thẳng' : 'Giữ nguyên ảnh'}
+                  <span className={it.broken ? 'error' : 'img-status'}>
+                    {it.broken ? 'Không đọc được ảnh này' : it.corners === undefined ? 'Đang tìm góc…' : it.corners ? 'Đã nắn thẳng' : 'Giữ nguyên ảnh'}
                   </span>
                 </div>
                 <div className="img-controls">
@@ -575,7 +592,7 @@ export function ImageTab({
             </div>
           </header>
           <p className="ocr-note">
-            Đã nhận dạng chữ (OCR cục bộ) {items.length} ảnh, độ tin cậy trung bình ~{mdResult.avgConfidence}%. Nên rà soát lại nội dung, dấu tiếng Việt và bảng biểu (chữ viết tay và ảnh mờ đọc kém).
+            Đã nhận dạng chữ (OCR cục bộ) {mdResult.images} ảnh, độ tin cậy trung bình ~{mdResult.avgConfidence}%. Nên rà soát lại nội dung, dấu tiếng Việt và bảng biểu (chữ viết tay và ảnh mờ đọc kém).
           </p>
           <textarea
             className="md-out"

@@ -3,7 +3,7 @@ import { comparePeriods } from '../compare/periods'
 import { sheetsToReportSections } from '../excel/reportXlsx'
 import { groupFiles } from '../merge/merge'
 import { buildReport } from './report'
-import { caseTypeCode, compileTemplate, COURT_CONFIG, parseTemplateConfig } from './template'
+import { caseTypeCode, compileTemplate, COURT_CONFIG, detectRoles, parseTemplateConfig } from './template'
 
 it('uses custom columns and literal labels throughout the report pipeline', () => {
   const config = {
@@ -23,6 +23,14 @@ it('uses custom columns and literal labels throughout the report pipeline', () =
   expect(buildReport(groups, view, template).options).toMatchObject({ judges: ['Z'], caseTypes: ['X'] })
   expect(comparePeriods(groups, groups, template).kept).toBe(1)
   expect(parseTemplateConfig(JSON.stringify(COURT_CONFIG))).toEqual(COURT_CONFIG)
+})
+
+it('does not take the court that accepted a case for its number', () => {
+  expect(detectRoles([['STT', 'TÒA ÁN THỤ LÝ/\nBAN HÀNH', 'SỐ BẢN ÁN', 'BỊ CÁO']]).caseNo).not.toBe(1)
+  expect(detectRoles([['STT', 'Tòa án thụ lý', 'Số thụ lý']]).caseNo).toBe(2)
+  expect(detectRoles([['STT', 'Tòa án, số thụ lý']]).caseNo).toBe(1)
+  expect(detectRoles([['STT', 'Tòa án thụ lý sơ thẩm', 'Thụ lý phúc thẩm']]).caseNo).toBe(2)
+  expect(detectRoles([['STT', 'Thụ lý']]).caseNo).toBe(1)
 })
 
 it.each(['{', 'null', '[]', ...[

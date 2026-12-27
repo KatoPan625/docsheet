@@ -68,6 +68,13 @@ it('2-line header: header rows detected and Word merges rebuilt', () => {
   ])
 })
 
+it('does not take cases without STT for header lines', () => {
+  const t = [['STT', 'Số thụ lý', 'THẨM PHÁN'], ['', '21/2026/TLST-DS', 'Mẫu A'], ['', '22/2026/TLST-DS', 'Mẫu A'], ['3', '23/2026/TLST-DS', 'Mẫu B']]
+  const [s] = sectionsToSheets([{ title: 'M', tables: [t] }])
+  expect(s.headerRows).toEqual([2])
+  expect(headerMerges(s)).toEqual([])
+})
+
 it('starts at the STT row below a merged letterhead', () => {
   expect(guessHeaderRow([['TÒA ÁN MẪU', 'TÒA ÁN MẪU'], ['', ''], ['STT', 'Tên'], ['1', 'An']])).toBe(2)
   expect(guessHeaderRow([['Danh sách', ''], ['Tên', 'Tuổi'], ['An', '30']])).toBe(1)
