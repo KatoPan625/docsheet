@@ -25,6 +25,7 @@ export interface StoredFile {
   file?: File
   source?: CropSource
   error?: string
+  note?: string
 }
 
 export interface StoredSession {
@@ -125,6 +126,7 @@ export function serializeFiles(files: Converted[]): StoredFile[] {
     if (f.file !== undefined) out.file = f.file
     if (f.source !== undefined) out.source = f.source
     if (f.error !== undefined) out.error = f.error
+    if (f.note !== undefined) out.note = f.note
     return out
   })
 }
@@ -260,6 +262,7 @@ function validateStoredFile(raw: unknown): StoredFile | null {
   if (raw.file !== undefined) out.file = raw.file
   if (source !== undefined) out.source = source
   if (raw.error !== undefined) out.error = raw.error
+  if (typeof raw.note === 'string') out.note = raw.note
   return out
 }
 

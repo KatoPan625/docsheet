@@ -183,13 +183,13 @@ function ConvertTab({
             }
             return { id, name: f.name, sections, info, sheets: sectionsToSheets(sections), file: f, source }
           }
-          const { sections, info, ocr } = await readDocument(f, ['docx', 'pdf'], {
+          const { sections, info, ocr, pictures, note } = await readDocument(f, ['docx', 'pdf'], {
             onProgress: (p) => setProgress((prev) => ({ ...prev, [key]: `${f.name}: ${p.detail}` })),
           })
           if (!sections.some((s) => s.tables.length)) {
             return { id, name: f.name, sections, info, sheets: [], ocr, file: f, source, error: 'Không tìm thấy bảng nào' }
           }
-          return { id, name: f.name, sections, info, sheets: sectionsToSheets(sections), ocr, file: f, source }
+          return { id, name: f.name, sections, info, sheets: sectionsToSheets(sections), ocr, file: f, source: pictures ? { kind: 'images', ...pictures } : source, note }
         } catch (e) {
           return { id, name: f.name, sections: [], info: {}, sheets: [], file: f, source, error: (e as Error).message }
         } finally {

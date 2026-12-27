@@ -17,7 +17,7 @@ Trên trang web, file được xử lý ngay trong trình duyệt, không tải 
 | File | Việc làm được |
 |---|---|
 | Excel (`.xlsx`) | Lọc, gộp, thống kê; chuyển sang PDF hoặc Word; so sánh; tìm hồ sơ |
-| Word (`.docx`) | Chuyển sang Excel, PDF, Markdown; chỉnh định dạng theo Nghị định 30; so sánh; tìm hồ sơ |
+| Word (`.docx`), kể cả file chứa ảnh scan | Chuyển sang Excel; file có chữ gõ thì thêm PDF, Markdown; chỉnh định dạng theo Nghị định 30; so sánh; tìm hồ sơ |
 | PDF, kể cả bản scan | Chuyển sang Excel, Word, Markdown; tách, gộp, xoay trang; làm cho tìm được chữ; so sánh; tìm hồ sơ |
 | Ảnh chụp (JPG, PNG, WebP, BMP) | Đọc chữ; lấy bảng ra Excel; ghép ảnh thành PDF |
 | `.doc`, `.xls` cũ | Lưu thành `.docx`, `.xlsx` rồi thả lại. Nhiều file `.doc`: dùng `tools\Doc sang Docx.cmd` |
@@ -30,7 +30,7 @@ Cột đầu là tên việc cần bấm sau khi thả file.
 
 | Việc | Chức năng | Cách dùng | Kết quả |
 |---|---|---|---|
-| Chuyển sang Excel | Chuyển bảng Word, PDF sang Excel | Thả file `.docx`, `.pdf` (kể cả bản scan), bấm **Tải Excel** | `.xlsx`, mỗi mục một sheet; danh sách án có thêm sheet Thống kê |
+| Chuyển sang Excel | Chuyển bảng Word, PDF sang Excel | Thả file `.docx`, `.pdf` (kể cả bản scan và file Word chứa ảnh scan), bấm **Tải Excel** | `.xlsx`, mỗi mục một sheet; danh sách án có thêm sheet Thống kê |
 | Chuyển sang Excel | Danh sách khác, không phải án (nhân sự, tiêu chí, bảng hỏi đáp) | Thả file, bấm **Tải Excel** hoặc **Đẩy lên Google Sheet** | Mỗi bảng một sheet, giữ STT như trong file; gộp nhiều file thì STT được đếm tiếp. Không có bộ lọc án và sheet Thống kê |
 | Chuyển sang Excel | Gộp nhiều báo cáo | Thả nhiều file cùng lúc, gồm cả `.xlsx` cũ | Các mục cùng tên gộp vào một sheet, STT đánh lại |
 | Chuyển sang Excel | Danh sách chia theo thẩm phán | Tự nhận các dòng **THẨM PHÁN …** xen giữa bảng | Một sheet duy nhất, có thêm cột Thẩm phán để lọc và thống kê |
@@ -183,6 +183,7 @@ Tab mở từ trước vẫn chạy bản cũ. Khi trang báo **DocSheet đã c�
 - Bảng trong ảnh và bản scan nên có đường kẻ khung. Danh sách không kẻ khung chỉ đọc được khi ảnh thẳng, cột đầu là số thứ tự và chữ trong mỗi dòng canh lên trên.
 - Ảnh phải đúng chiều: ảnh bị ngược hoặc xoay ngang đọc ra chữ sai, trang sẽ báo đỏ khi chữ đọc rất kém.
 - File Word chuyển từ PDF giữ chữ, bảng và bố cục chính; hình ảnh, con dấu, chữ ký, màu và phông gốc không được giữ. Bản scan phải soát lại chữ.
+- File Word chứa ảnh scan: chỉ đọc ảnh rộng từ 8 cm, cao từ 3 cm trở lên, và bảng lấy từ ảnh được xếp sau bảng gõ bằng chữ. Ảnh đã xoay hoặc cắt bớt ngay trong Word được đọc theo ảnh gốc. Ảnh dạng TIFF, EMF thì lưu file thành PDF rồi thả lại. Tìm hồ sơ và chuyển sang Markdown chưa đọc chữ trong ảnh.
 - Chữ viết tay, ảnh mờ, bản scan nhiều đốm đọc kém.
 - Chữ ký số, mục lục và biểu mẫu của PDF gốc có thể mất sau khi tách hoặc gộp. Thêm lớp chữ cho PDF scan cũng làm chữ ký số không còn hợp lệ.
 - Mỗi ô tối đa 32.767 ký tự khi tải Excel, 50.000 ký tự khi đẩy lên Google Sheet; mỗi Google Sheet tối đa 10 triệu ô. Vượt mức thì trang báo rõ ô nào, không tự cắt bớt.

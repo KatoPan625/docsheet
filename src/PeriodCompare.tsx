@@ -15,6 +15,7 @@ interface PeriodFile {
   info: ReportInfo
   ocr?: OcrSummary
   error?: string
+  note?: string
 }
 
 function PeriodSide({
@@ -72,7 +73,7 @@ function PeriodSide({
                   {f.info.judge && <span className="muted"> · {f.info.judge}</span>}
                   {f.ocr && <span className="muted"> · OCR {f.ocr.avgConfidence}%</span>}
                 </span>
-                {f.error && <span className="error">{f.error}</span>}
+                {(f.error ?? f.note) && <span className="error">{f.error ?? f.note}</span>}
               </div>
               <button
                 type="button"
@@ -119,7 +120,7 @@ export function PeriodCompare({ initialFiles }: { initialFiles?: File[] }) {
           if (!res.sections.length) {
             return { id, name: f.name, sections: [], info: res.info, ocr: res.ocr, error: 'Không tìm thấy bảng nào' }
           }
-          return { id, name: f.name, sections: res.sections, info: res.info, ocr: res.ocr }
+          return { id, name: f.name, sections: res.sections, info: res.info, ocr: res.ocr, note: 'note' in res ? res.note : undefined }
         } catch (e) {
           return { id, name: f.name, sections: [], info: {}, error: (e as Error).message }
         } finally {

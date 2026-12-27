@@ -500,14 +500,16 @@ export async function readDocxItems(data: ArrayBuffer | Uint8Array): Promise<Ite
   return documentXmlToItems(await readDocumentXml(data))
 }
 
-async function readDocumentXml(data: ArrayBuffer | Uint8Array): Promise<string> {
+export async function openDocx(data: ArrayBuffer | Uint8Array): Promise<{ zip: JSZip; xml: string }> {
   const zip = await JSZip.loadAsync(data).catch((cause) => {
     throw new Error('Không đọc được file Word. File có thể bị hỏng hoặc được bảo vệ bằng mật khẩu.', { cause })
   })
   const xml = await zip.file('word/document.xml')?.async('string')
   if (!xml) throw new Error('Không đọc được nội dung Word (chỉ hỗ trợ .docx)')
-  return xml
+  return { zip, xml }
 }
+
+const readDocumentXml = async (data: ArrayBuffer | Uint8Array) => (await openDocx(data)).xml
 
 // "I. ", "1. ", multi-level "1.1. " / "2.2) "
 const NUM_PREFIX = /^\s*(?:(?:([IVXLC]+|\d{1,2})\s*[.)\-:–]\s*)+|[A-Z](?:\.\d{1,2})*\s*[.)]\s+)/

@@ -10,3 +10,5 @@ scripts
 CLAUDE-TASK.md
 ANTIGRAVITY-REPORT.md
 src/test
+.playwright-mcp
+HANDOFF.md

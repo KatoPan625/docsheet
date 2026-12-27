@@ -45,6 +45,7 @@ export interface Converted {
   sheets: Sheet[]
   ocr?: OcrSummary
   error?: string
+  note?: string
   file?: File
   source?: CropSource
 }
@@ -616,6 +617,11 @@ export function ReportPanel({
       {ocrFiles.filter((f) => f.ocr!.avgConfidence < 55).map((f) => (
         <p key={f.name} className="error">
           {f.name}: chữ đọc rất kém ({f.ocr!.avgConfidence}%), đừng dùng kết quả này. Ảnh hoặc trang có thể bị ngược, xoay ngang hay quá mờ: xoay lại cho đúng chiều hoặc chụp lại rồi thả vào lần nữa.
+        </p>
+      ))}
+      {files.filter((f) => f.note).map((f) => (
+        <p key={f.id} className="error">
+          {f.name}: {f.note}
         </p>
       ))}
       {warnings.map((w) => (
