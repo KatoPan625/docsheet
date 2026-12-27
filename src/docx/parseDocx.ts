@@ -186,9 +186,9 @@ export const isColumnNumbers = (row: string[]) =>
 
 export const numbered = (row: string[]) => /^\d+\.?$/.test((row[0] ?? '').trim()) && !isColumnNumbers(row)
 
-/** A case whose STT was left blank: "| 9901/2025/TLST-DS | …", "| 9921 ngày 10/10/2026 | …". */
+/** A case whose STT was left blank or misread on a scan ("]", "l" for 1): "| 9901/2025/TLST-DS | …", "| 9921 ngày 10/10/2026 | …". */
 const CASE_NUMBER = /^\s*[1-9]\d*\s*(?:\/\s*\d{4}\s*\/|[\s,;]\s*(?:ngày\s*)?\d{1,2}\/\d{1,2}\/\d{4})/i
-export const isDataRow = (row: string[]) => numbered(row) || (!row[0]?.trim() && row.some((c) => CASE_NUMBER.test(c.normalize('NFC'))))
+export const isDataRow = (row: string[]) => numbered(row) || (/^(?:[^\p{L}\d]*|[lIi])$/u.test((row[0] ?? '').trim()) && row.some((c) => CASE_NUMBER.test(c.normalize('NFC'))))
 
 /** "1 | 2 | 3" numbers the columns, unless case 2 follows it: then it is case 1. */
 const numberedAt = (rows: Table, i: number) =>

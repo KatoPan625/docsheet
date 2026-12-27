@@ -373,3 +373,12 @@ it('warns on impossible leap days while preserving the original dates', () => {
   expect(result.sheets[0].rows.slice(3)).toEqual(values)
   expect(result.issues.map(i => [i.stt, i.column, i.msg])).toEqual([['2', 'Ngày thụ lý', 'Ngày không hợp lệ: 29/02/2025']])
 })
+
+it('counts the first case of a photo whose STT 1 is misread', () => {
+  for (const one of [']', '|', 'l', 'I', '']) {
+    const table = [['SJI', 'Số thụ lý', 'Đương sự'], [one, '9201/2026/TLST-DS', 'Mẫu A'], ['2', '9202/2026/TLST-DS', 'Mẫu B']]
+    const { groups } = groupFiles([{ name: 'Mẫu.png', sections: [{ title: 'Mục 1', tables: [table] }] }])
+    expect(groups[0].header).toEqual([table[0]])
+    expect(groups[0].rows.map((r) => r.cells[1])).toEqual(['9201/2026/TLST-DS', '9202/2026/TLST-DS'])
+  }
+})
