@@ -231,27 +231,39 @@ export function JudgeDialog({ fixes, onApply, onClose }: { fixes: JudgeFix[] | n
   )
 }
 
-function ReferenceDialogBody({ fixes, onApply, onClose }: { fixes: ReferenceFix[]; onApply: (selected: ReferenceFix[]) => void; onClose: () => void }) {
+interface ReferenceDialogProps {
+  fixes: ReferenceFix[]
+  /** the surnames were found without an earlier file */
+  surnames?: boolean
+  onApply: (selected: ReferenceFix[]) => void
+  onClose: () => void
+}
+
+function ReferenceDialogBody({ fixes, surnames, onApply, onClose }: ReferenceDialogProps) {
   const [selected, setSelected] = useState<boolean[]>(() => fixes.map((f) => f.marksOnly))
   const chosen = fixes.filter((_, i) => selected[i])
 
   return (
     <div className="cell-dialog-body">
       <header className="cell-dialog-head">
-        <h3 id="review-dialog-title">Chữ khác với file cũ</h3>
+        <h3 id="review-dialog-title">{surnames ? 'Họ có thể đọc sai dấu' : 'Chữ khác với file cũ'}</h3>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Đóng hộp đối chiếu">
           <CloseIcon />
         </button>
       </header>
-      <p className="muted">So với bản gốc trước khi sửa: file cũ cũng có thể gõ sai. Chỗ khác cả chữ cái chưa được chọn sẵn.</p>
+      <p className="muted">
+        {surnames
+          ? 'So với bản gốc trước khi sửa. Chỉ sửa họ: phần tên còn lại vẫn cần tự soát.'
+          : 'So với bản gốc trước khi sửa: file cũ cũng có thể gõ sai. Chỗ khác cả chữ cái chưa được chọn sẵn.'}
+      </p>
       <div className="scroll">
         <table>
           <tbody>
             <tr className="head">
               <td />
-              <td>Số, ngày thụ lý</td>
+              <td>{surnames ? 'STT' : 'Số, ngày thụ lý'}</td>
               <td>Đọc được</td>
-              <td>File cũ</td>
+              <td>{surnames ? 'Sửa thành' : 'File cũ'}</td>
               <td>Khác nhau</td>
             </tr>
             {fixes.map((f, i) => (
@@ -287,10 +299,10 @@ function ReferenceDialogBody({ fixes, onApply, onClose }: { fixes: ReferenceFix[
   )
 }
 
-export function ReferenceDialog({ fixes, onApply, onClose }: { fixes: ReferenceFix[]; onApply: (selected: ReferenceFix[]) => void; onClose: () => void }) {
+export function ReferenceDialog(props: ReferenceDialogProps) {
   return (
-    <ReviewDialog open onClose={onClose}>
-      <ReferenceDialogBody fixes={fixes} onApply={onApply} onClose={onClose} />
+    <ReviewDialog open onClose={props.onClose}>
+      <ReferenceDialogBody {...props} />
     </ReviewDialog>
   )
 }

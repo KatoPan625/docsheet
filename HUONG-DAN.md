@@ -42,6 +42,7 @@ Cột đầu là tên việc cần bấm sau khi thả file.
 | Chuyển sang Excel; Đọc ảnh chụp | Sửa ô kèm ảnh gốc | Bấm vào một ô hoặc một dòng lỗi, sửa, bấm **Lưu và xem ô tiếp** | Báo cáo và thống kê tính lại ngay |
 | Chuyển sang Excel; Đọc ảnh chụp | Sửa hàng loạt lỗi đọc giống nhau | Sửa một ô, bấm **Xem** ở dòng "Còn … ô có …", chọn các ô cần sửa | Các ô đã chọn được sửa cùng lúc, có **Hoàn tác** |
 | Chuyển sang Excel; Đọc ảnh chụp | Gợi ý sửa tên thẩm phán đọc sai | Lưu danh sách ở mục **Tên thẩm phán**, bấm **Xem** ở dòng báo tên có thể đọc sai, chọn tên cần sửa | Mọi hồ sơ của tên đó được sửa cùng lúc, có **Hoàn tác** |
+| Chuyển sang Excel; Đọc ảnh chụp | Gợi ý sửa họ đọc sai dấu | Bấm **Xem** ở dòng "… họ người có thể đọc sai dấu", bỏ chọn chỗ không cần sửa | Họ như "NGUYÊN", "TRÀN" được sửa thành "NGUYỄN", "TRẦN", có **Hoàn tác** |
 | Chuyển sang Excel; Đọc ảnh chụp | Đối chiếu tên với file cũ | Mở bản scan, bấm **Đối chiếu với file cũ**, chọn file `.docx`, `.xlsx` cũ, tích chỗ cần sửa | Tên đương sự đọc sai dấu được sửa theo file cũ, có **Hoàn tác** |
 | Chuyển sang Excel; Đọc ảnh chụp | Báo khi có thể thiếu hồ sơ | Mở **Kiểm tra dữ liệu** | Cảnh báo tại hồ sơ đứng sau chỗ STT gốc bị nhảy |
 | Chuyển sang Excel; Đọc ảnh chụp | Chuyển cài đặt sang máy khác | Mở mục **Chuyển cài đặt sang máy khác**, bấm **Xuất cài đặt**; ở máy kia mở một file bất kỳ rồi bấm **Nhập cài đặt** | File `.json` gồm mẫu báo cáo, tên thẩm phán và lỗi đã nhớ |
@@ -78,6 +79,8 @@ Cột đầu là tên việc cần bấm sau khi thả file.
 Khi bạn sửa một lỗi đọc sai mà còn ô khác giống vậy, trang sẽ đề nghị sửa cùng lúc. Trang không tự sửa: ô nào giống hệt được chọn sẵn, ô còn lại bạn tự chọn. Chữ có số như số thụ lý, ngày tháng không bao giờ được đề nghị. Đánh dấu **Nhớ lỗi này cho lần sau** nếu muốn dùng lại; xem và xóa ở mục **Lỗi đã nhớ**.
 
 Với tên thẩm phán, hãy lưu danh sách tên một lần ở mục **Tên thẩm phán** (mỗi dòng một tên). Có sẵn file Word hoặc Excel đúng tên thì mở file đó, bấm **Thêm … tên từ file đang mở** rồi **Lưu**. Sau đó, tên trong bản scan chỉ lệch dấu hoặc lệch một chữ cái so với danh sách sẽ được gợi ý sửa. Tên lệch dấu được chọn sẵn, tên lệch chữ cái thì bạn tự chọn. Hãy so với bản gốc: hai người khác nhau có thể chỉ khác dấu, như Hùng và Hưng. Danh sách chỉ lưu trong trình duyệt của máy đó.
+
+Họ phổ biến bị đọc sai dấu trong cột tên người được gợi ý sửa mà không cần lưu gì trước. Trang chỉ sửa phần họ: tên đệm và tên vẫn phải tự soát, nên ô kém chắc chắn vẫn nằm trong **Kiểm tra dữ liệu**.
 
 Với tên đương sự, nếu có file Word hoặc Excel cũ của các hồ sơ đó, bấm **Đối chiếu với file cũ**. Hồ sơ được khớp theo số và ngày thụ lý. Chỗ chỉ khác dấu được chọn sẵn, chỗ khác cả chữ cái thì bạn tự chọn. Hãy so với bản gốc vì file cũ cũng có thể gõ sai. Hồ sơ mới, không có trong file cũ, vẫn phải tự soát.
 

@@ -8,7 +8,7 @@ import { groupFiles } from '../merge/merge'
 import { ChevronIcon, ExportButtons, MultiPick, SheetList } from '../ui'
 import type { CropSource } from './cellCrop'
 import { CellEditor, type CellEditorTarget } from './CellEditor'
-import { CorrectionDialog, JudgeDialog } from './CorrectionDialog'
+import { CorrectionDialog, JudgeDialog, ReferenceDialog } from './CorrectionDialog'
 import {
   addRememberedRule,
   applyRule,
@@ -25,7 +25,8 @@ import {
 } from './corrections'
 import { JudgeList } from './JudgeList'
 import { applyJudgeFixes, findJudgeFixes, namesInTextFiles, parseJudgeNames, type JudgeFix } from './judgeNames'
-import { applyReferenceFixes } from './referenceNames'
+import { applyReferenceFixes, type ReferenceFix } from './referenceNames'
+import { applySurnameFixes, findSurnameFixes } from './surnames'
 import { ReferenceCheck } from './ReferenceCheck'
 import { buildReport, NO_VALUE, type Issue, type SortKey, type View } from './report'
 import './review.css'
@@ -194,6 +195,7 @@ export function ReportPanel({
   const [reviewTarget, setReviewTarget] = useState<ReviewTarget | null>(null)
   const [reviewSeq, setReviewSeq] = useState(0)
   const [judgeReview, setJudgeReview] = useState<JudgeFix[] | null>(null)
+  const [surnameReview, setSurnameReview] = useState<ReferenceFix[] | null>(null)
   const savedJudges = useJudgeNames()
   const [undoState, setUndoState] = useState<UndoState | null>(null)
   const mountedRef = useRef(true)
@@ -341,6 +343,11 @@ export function ReportPanel({
     [onFilesChange, files, savedJudges, judgesInFiles, template, dismissedKeys],
   )
 
+  const surnameFixes = useMemo(
+    () => (onFilesChange ? findSurnameFixes(files) : []).filter((f) => !dismissedKeys.has(ruleKey(f))),
+    [onFilesChange, files, dismissedKeys],
+  )
+
   const reviewItems = useMemo(() => {
     if (!reviewTarget) return []
     const matches = findSimilar(
@@ -392,6 +399,18 @@ export function ReportPanel({
     // names left unticked are right as they are: do not ask again
     judgeReview?.filter((f) => !selected.includes(f)).forEach((f) => dismissSuggestion(ruleKey(f)))
     closeJudgeReview()
+  }
+
+  const closeSurnameReview = () => {
+    setSurnameReview(null)
+    restoreReviewFocus()
+  }
+
+  const handleApplySurnames = (selected: ReferenceFix[]) => {
+    const cells = new Set(selected.map((f) => `${Object.values(f.origin).join(':')}:${f.col}`))
+    applyFiles(applySurnameFixes(files, selected), cells.size)
+    surnameReview?.filter((f) => !selected.includes(f)).forEach((f) => dismissSuggestion(ruleKey(f)))
+    closeSurnameReview()
   }
 
   const handleApplyCorrection = (selected: SimilarMatch[], remember: boolean) => {
@@ -591,7 +610,7 @@ export function ReportPanel({
         </p>
       ))}
 
-      {(activeUndo || suggestions.length > 0 || judgeFixes.length > 0) && (
+      {(activeUndo || suggestions.length > 0 || judgeFixes.length > 0 || surnameFixes.length > 0) && (
         <div className="review-suggestions">
           {activeUndo && (
             <div className="review-suggestion-row" role="status">
@@ -615,6 +634,25 @@ export function ReportPanel({
                   Xem
                 </button>
                 <button type="button" className="link" onClick={() => judgeFixes.forEach((f) => dismissSuggestion(ruleKey(f)))}>
+                  Bỏ qua
+                </button>
+              </div>
+            </div>
+          )}
+          {surnameFixes.length > 0 && (
+            <div className="review-suggestion-row">
+              <span>{surnameFixes.length} họ người có thể đọc sai dấu, như “{surnameFixes[0].from}”.</span>
+              <div className="session-banner-actions">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    reviewReturnFocusRef.current = e.currentTarget
+                    setSurnameReview(surnameFixes)
+                  }}
+                >
+                  Xem
+                </button>
+                <button type="button" className="link" onClick={() => surnameFixes.forEach((f) => dismissSuggestion(ruleKey(f)))}>
                   Bỏ qua
                 </button>
               </div>
@@ -864,6 +902,7 @@ export function ReportPanel({
         onClose={closeReview}
       />
       <JudgeDialog fixes={judgeReview} onApply={handleApplyJudges} onClose={closeJudgeReview} />
+      {surnameReview && <ReferenceDialog surnames fixes={surnameReview} onApply={handleApplySurnames} onClose={closeSurnameReview} />}
     </section>
   )
 }

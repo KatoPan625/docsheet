@@ -32,7 +32,7 @@ const isUpper = (s: string) => s === s.toLocaleUpperCase('vi')
 /** A name, not a common word ("cung", "chứng") or an abbreviation ("QSDĐ"), may differ by one letter. */
 const nameLike = (s: string) => s.length >= 3 && /^\p{Lu}/u.test(s) && /[aeiouy]/.test(fold(s))
 /** The reference spelling, in capitals where the scan has capitals. */
-function withCaseOf(scan: string, name: string): string {
+export function withCaseOf(scan: string, name: string): string {
   if (scan.length > 1 && isUpper(scan)) return name.toLocaleUpperCase('vi')
   const lower = name.toLocaleLowerCase('vi')
   return isUpper(scan[0]) ? lower[0].toLocaleUpperCase('vi') + lower.slice(1) : lower
