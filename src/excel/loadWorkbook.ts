@@ -50,6 +50,10 @@ function safeNames(xml: string): string {
   })
 }
 
+/** ExcelJS keeps only the first range of a print area with several: without any area, no column is taken for a helper column. */
+const dropSplitAreas = (xml: string) => xml.replace(/<definedName\b[^>]*"_xlnm\.Print_Area"[^>]*>([^<]*)<\/definedName>/g,
+  (whole, ranges: string) => ranges.replace(/'[^']*'/g, '').includes(',') ? '' : whole)
+
 /** ExcelJS leaves out a sheet whose part is missing, without an error. */
 async function checkParts(zip: JSZip) {
   const rels = (await zip.file('xl/_rels/workbook.xml.rels')?.async('string')) ?? ''
@@ -71,7 +75,7 @@ export async function loadWorkbook(data: ArrayBuffer): Promise<ExcelJS.Workbook>
       const xml = await file.async('string')
       let next = dropPrefix(xml)
       if (file.name.startsWith('xl/worksheets/')) next = keepTextResults(trimBlankCells(next)).replace(/<drawing [^>]*\/>|<tableParts[^>]*>.*?<\/tableParts>/gs, '')
-      if (file.name === 'xl/workbook.xml') next = safeNames(next)
+      if (file.name === 'xl/workbook.xml') next = dropSplitAreas(safeNames(next))
       if (next === xml) continue
       zip.file(file.name, next)
       changed = true

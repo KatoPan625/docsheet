@@ -23,6 +23,43 @@ export function prepareTables(body: HTMLElement, xml: Document) {
     if (lines.length && lines.every(p => enabled(p, 'keepNext'))) row.style.breakAfter = 'avoid'
     if (enabled(props, 'tblHeader')) row.closest('table')!.createTHead().append(row)
   })
+  for (const table of body.querySelectorAll<HTMLTableElement>('article > table')) {
+    const lines = Array.from(table.rows).filter(row => !row.closest('thead'))
+    if (lines.length && lines.length < table.rows.length) lines[0].style.breakBefore = 'avoid'
+    keepWithLastRow(table)
+  }
+}
+
+/** Chrome cannot keep two separate tables on one page, so what must stay with the last row, such as signatures, becomes a row too. */
+function keepWithLastRow(table: HTMLTableElement) {
+  const last = table.rows[table.rows.length - 1]
+  if (last?.style.breakAfter !== 'avoid' || !table.nextElementSibling) return
+  // Only a table of the same width, with blank lines before it: other text would be squeezed into this table.
+  const kept: HTMLElement[] = []
+  let next = table.nextElementSibling as HTMLElement | null
+  for (let more = true; more && next; next = next.nextElementSibling as HTMLElement | null) {
+    const isTable = next.tagName === 'TABLE'
+    if (isTable ? next.style.width !== table.style.width : next.textContent!.trim() || next.style.breakAfter !== 'avoid') break
+    kept.push(next)
+    more = (isTable ? Array.from((next as HTMLTableElement).rows).at(-1) : next)?.style.breakAfter === 'avoid'
+  }
+  if (kept.at(-1)?.tagName !== 'TABLE') return
+  const row = table.insertRow()
+  row.style.breakInside = 'avoid'
+  const cell = row.insertCell()
+  cell.colSpan = Array.from(last.cells).reduce((n, c) => n + c.colSpan, 0)
+  cell.style.padding = '0'
+  cell.append(...kept)
+}
+
+/** Chrome leaves pages almost empty when the rows of a merged group taller than a page may not break. */
+export function releaseTallGroups(section: HTMLElement, height: number) {
+  for (const cell of section.querySelectorAll<HTMLTableCellElement>('td[rowspan]')) {
+    // The repeated heading takes its part of every page.
+    if (cell.closest('thead') || cell.offsetHeight + (cell.closest('table')?.tHead?.offsetHeight ?? 0) <= height) continue
+    let row = cell.parentElement as HTMLElement | null
+    for (let i = 0; row && i < cell.rowSpan; i++, row = row.nextElementSibling as HTMLElement | null) row.style.breakInside = 'auto'
+  }
 }
 
 export function pageLayout(section: Element, index: number) {
@@ -35,9 +72,12 @@ export function pageLayout(section: Element, index: number) {
   const landscape = size?.getAttribute('w:orient') === 'landscape'
   const width = points(size, 'w', landscape ? 842 : 595)
   const height = points(size, 'h', landscape ? 595 : 842)
-  const margin = ['top', 'right', 'bottom', 'left'].map(k => points(margins, k, 72) + 'pt').join(' ')
+  const [top, right, bottom, left] = ['top', 'right', 'bottom', 'left'].map(k => points(margins, k, 72))
+  // With a fraction of a pixel left over, Chrome draws the top border of the next row at the foot of the page.
+  const rest = ((height - top - bottom) * 4 / 3 % 1) * 0.75
+  const margin = [top, right, bottom + rest, left].map(n => Number(n.toFixed(3)) + 'pt').join(' ')
   const name = 'word' + index
-  return { width, name, rule: `@page ${name} { size: ${width}pt ${height}pt; margin: ${margin};` }
+  return { width, name, inner: Math.floor((height - top - bottom) * 4 / 3), rule: `@page ${name} { size: ${width}pt ${height}pt; margin: ${margin};` }
 }
 
 type Properties = Record<string, string>
@@ -222,6 +262,9 @@ export async function renderWord(file: File, iframe: HTMLIFrameElement, signal: 
     doc.head.append(style)
     await Promise.all(Array.from(doc.querySelectorAll('img'), img => img.decode().catch(() => {})))
     await doc.fonts?.ready
+    for (const el of doc.querySelectorAll<HTMLElement>('section.docx')) {
+      releaseTallGroups(el, (rules.find(r => r.name === el.style.page) ?? rules[0]).inner)
+    }
     return { width: Math.ceil(width * 4 / 3) + 18, note }
   } catch (cause) {
     signal.throwIfAborted()

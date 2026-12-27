@@ -8,7 +8,8 @@ const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 const pkg = 'http://schemas.openxmlformats.org/package/2006'
 const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 const cm = 1440 / 2.54
-const margin = (pt?: number) => Math.round(Math.min(3.5 * cm, Math.max(cm, pt === undefined ? 2 * cm : pt * 20)))
+/** Page margin in twips, kept between 1 and 3.5 cm. */
+export const margin = (pt?: number) => Math.round(Math.min(3.5 * cm, Math.max(cm, pt === undefined ? 2 * cm : pt * 20)))
 
 const styles = `<w:styles xmlns:w="${word}">
   <w:style w:type="paragraph" w:default="1" w:styleId="Normal">
@@ -38,7 +39,7 @@ export type WordTable = Extract<Item, { kind: 't' }> & {
   merges?: Merge[]
   styles?: CellStyle[][]
   fontSize?: number // points, 13 by default
-  keepNext?: Set<number> // rows that stay on the page of the row below
+  keepNext?: Set<number> // rows that stay on the page of the row below, or of the next block for the last row
 }
 
 function cellProperties(style?: CellStyle) {
@@ -148,7 +149,7 @@ export interface WordSection {
   paper?: Paper
 }
 
-function sectionXml({ items, paper: { width = 595.28, height = 841.89, margins } = {} }: WordSection, last: boolean) {
+function sectionXml({ items, paper: { width = 595.28, height = 841.89, margins } = {} }: WordSection, last: boolean, numbered: boolean) {
   const w = Math.round(width * 20)
   const h = Math.round(height * 20)
   const left = margin(margins?.left)
@@ -179,12 +180,17 @@ function sectionXml({ items, paper: { width = 595.28, height = 841.89, margins }
       const justify = ends.length >= 2 && Math.max(...ends) - Math.min(...ends) <= 2.5
       blocks.push(paragraph(text, { ...item, justify }))
     }
-    if ((pair || item.kind === 't') && blocks.at(-1) && (last || i < items.length - 1)) blocks.push('<w:p/>')
+    if ((pair || item.kind === 't') && blocks.at(-1) && (last || i < items.length - 1)) {
+      const keep = 'keepNext' in item && item.keepNext?.has(item.rows.length - 1)
+      blocks.push(keep ? '<w:p><w:pPr><w:keepNext/></w:pPr></w:p>' : '<w:p/>')
+    }
   }
 
-  const properties = `<w:sectPr><w:pgSz w:w="${w}" w:h="${h}" w:orient="${w > h ? 'landscape' : 'portrait'}"/>
-    <w:pgMar w:top="${margin(margins?.top)}" w:right="${right}" w:bottom="${margin(margins?.bottom)}" w:left="${left}" w:header="720" w:footer="720" w:gutter="0"/>
-    </w:sectPr>`
+  const top = margin(margins?.top)
+  // Later sections inherit the header; only the first page of the document goes without a number.
+  const properties = `<w:sectPr>${numbered ? '<w:headerReference w:type="default" r:id="rId2"/>' : ''}<w:pgSz w:w="${w}" w:h="${h}" w:orient="${w > h ? 'landscape' : 'portrait'}"/>
+    <w:pgMar w:top="${top}" w:right="${right}" w:bottom="${margin(margins?.bottom)}" w:left="${left}" w:header="${Math.min(720, Math.round(top / 2))}" w:footer="720" w:gutter="0"/>
+    ${numbered ? '<w:titlePg/>' : ''}</w:sectPr>`
   const content = blocks.join('')
   if (last) return `${content}
     ${properties}`
@@ -195,21 +201,25 @@ export async function itemsToDocx(items: (Item | WordTable)[], paper: Paper = {}
   return sectionsToDocx([{ items, paper }])
 }
 
-export async function sectionsToDocx(sections: WordSection[]): Promise<Blob> {
-  const body = sections.map((section, i) => sectionXml(section, i === sections.length - 1)).join('')
+export async function sectionsToDocx(sections: WordSection[], { pageNumbers = false } = {}): Promise<Blob> {
+  const body = sections.map((section, i) => sectionXml(section, i === sections.length - 1, pageNumbers && !i)).join('')
   const zip = new JSZip()
   zip.file('[Content_Types].xml', `<Types xmlns="${pkg}/content-types">
     <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
     <Default Extension="xml" ContentType="application/xml"/>
     <Override PartName="/word/document.xml" ContentType="${mime}.main+xml"/>
     <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+    ${pageNumbers ? `<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>` : ''}
   </Types>`)
-  const relationship = (type: string, target: string) => `<Relationships xmlns="${pkg}/relationships">
-    <Relationship Id="rId1" Type="${rel}/${type}" Target="${target}"/>
+  const relationships = (...targets: [type: string, target: string][]) => `<Relationships xmlns="${pkg}/relationships">
+    ${targets.map(([type, target], i) => `<Relationship Id="rId${i + 1}" Type="${rel}/${type}" Target="${target}"/>`).join('')}
   </Relationships>`
-  zip.file('_rels/.rels', relationship('officeDocument', 'word/document.xml'))
-  zip.file('word/_rels/document.xml.rels', relationship('styles', 'styles.xml'))
+  zip.file('_rels/.rels', relationships(['officeDocument', 'word/document.xml']))
+  zip.file('word/_rels/document.xml.rels', relationships(['styles', 'styles.xml'], ...(pageNumbers ? [['header', 'header1.xml'] as [string, string]] : [])))
+  if (pageNumbers) {
+    zip.file('word/header1.xml', `<w:hdr xmlns:w="${word}"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:fldSimple w:instr="PAGE"><w:r><w:t>2</w:t></w:r></w:fldSimple></w:p></w:hdr>`)
+  }
   zip.file('word/styles.xml', styles)
-  zip.file('word/document.xml', `<w:document xmlns:w="${word}"><w:body>${body}</w:body></w:document>`)
+  zip.file('word/document.xml', `<w:document xmlns:w="${word}" xmlns:r="${rel}"><w:body>${body}</w:body></w:document>`)
   return zip.generateAsync({ type: 'blob', mimeType: mime, compression: 'DEFLATE' })
 }

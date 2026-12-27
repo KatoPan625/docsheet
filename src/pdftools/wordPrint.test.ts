@@ -3,7 +3,7 @@ import JSZip from 'jszip'
 import { Window } from 'happy-dom'
 import { expect, it, vi } from 'vitest'
 import { itemsToDocx } from '../docx/writeDocx'
-import { filterLinks, pageLayout, prepareTables, printWord, renderWord } from './wordPrint'
+import { filterLinks, pageLayout, prepareTables, printWord, releaseTallGroups, renderWord } from './wordPrint'
 
 function xml(content: string) {
   return new DOMParser().parseFromString('<w:sectPr xmlns:w="urn:word">' + content + '</w:sectPr>', 'application/xml')
@@ -100,7 +100,7 @@ it('uses section dimensions and margins in twips for named pages', () => {
   const section = xml('<w:pgSz w:orient="landscape" w:w="16838" w:h="11906"/>' +
     '<w:pgMar w:top="1440" w:right="1134" w:bottom="1440" w:left="1701"/>')
   expect(pageLayout(section.documentElement, 2).rule).toBe(
-    '@page word2 { size: 841.9pt 595.3pt; margin: 72pt 56.7pt 72pt 85.05pt;',
+    '@page word2 { size: 841.9pt 595.3pt; margin: 72pt 56.7pt 72.55pt 85.05pt;', // 451.3pt is 601.73px: the rest goes to the bottom margin
   )
 })
 
@@ -124,6 +124,34 @@ it('repeats heading rows and allows splitting unless explicitly forbidden', () =
     '<w:tr><w:trPr><w:cantSplit/></w:trPr></w:tr><w:tr><w:trPr><w:cantSplit w:val="0"/></w:trPr></w:tr>'))
   expect(root.querySelector('thead tr')?.textContent).toBe('A')
   expect(Array.from(root.querySelectorAll<HTMLTableRowElement>('tbody tr'), row => row.style.breakInside)).toEqual(['avoid', ''])
+})
+
+it('moves only what fits beside the last row into the table', () => {
+  const root = document.createElement('div')
+  const rows = (n: number, cell = '') => ('<tr>' + cell + '<td></td></tr>').repeat(n)
+  const html = (after: string) => '<article><table style="width: 400pt"><tr><td rowspan="5"></td><td></td></tr>' + rows(4) + '<tr><td></td><td></td></tr></table>' + after + '</article>'
+  root.innerHTML = html('<p style="break-after: avoid"></p><table class="sign" style="width: 400pt"><tr><td>Ký</td></tr></table><p class="after"></p>')
+  const tr = (props: string, keep = '') => `<w:tr><w:trPr>${props}</w:trPr><w:tc><w:p><w:pPr>${keep}</w:pPr></w:p></w:tc></w:tr>`
+  const source = xml(tr('<w:cantSplit/>').repeat(5) + tr('<w:cantSplit/>', '<w:keepNext/>') + tr('<w:cantSplit/>'))
+  prepareTables(root, source)
+  const table = root.querySelector('table')!
+  const main = Array.from(table.rows).filter(row => row.closest('table') === table)
+  expect(main.map(row => row.style.breakInside)).toEqual(Array(7).fill('avoid'))
+  expect(main.at(-1)!.querySelector('.sign')?.textContent).toBe('Ký')
+  expect(main.at(-1)!.cells[0].colSpan).toBe(2)
+  expect(table.nextElementSibling?.className).toBe('after')
+
+  // Only a group taller than the page may break.
+  const group = table.querySelector<HTMLTableCellElement>('td[rowspan]')!
+  Object.defineProperty(group, 'offsetHeight', { value: 700 })
+  releaseTallGroups(root, 700)
+  expect(main[0].style.breakInside).toBe('avoid')
+  releaseTallGroups(root, 699)
+  expect(main.map(row => row.style.breakInside)).toEqual([...Array(5).fill('auto'), 'avoid', 'avoid'])
+
+  root.innerHTML = html('<p>Đoạn văn</p>')
+  prepareTables(root, source)
+  expect(root.querySelector('article > p')?.textContent).toBe('Đoạn văn')
 })
 
 it.each([['a.doc', 'lưu thành .docx'], ['a.pdf', 'chọn một file'], ['bad.docx', 'mật khẩu']])(

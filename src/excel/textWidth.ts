@@ -47,31 +47,50 @@ export function fitWords(widths: number[], words: number[], available: number) {
 }
 
 /** Column widths that keep words and dates whole, and the largest font size that keeps the table to a reasonable length. */
-export function fitTable(rows: string[][], widths: number[], available: number, height: number, merges: Merge[] = []) {
+export function fitTable(rows: string[][], widths: number[], available: number, height: number, merges: Merge[] = [], headings: { r0: number; r1: number }[] = []) {
   const spans = new Map(merges.map((m) => [m.r0 + ',' + m.c0, m]))
-  const words = widths.map((_, c) => rows.reduce((max, row, i) => {
+  const longest = (measure: (text: string) => number) => widths.map((_, c) => rows.reduce((max, row, i) => {
     const m = spans.get(i + ',' + c)
-    return m && m.c1 > m.c0 ? max : Math.max(max, wordWidth(row[c] ?? ''))
+    return m && m.c1 > m.c0 ? max : Math.max(max, measure(row[c] ?? ''))
   }, 0))
+  const words = longest(wordWidth)
+  // Case numbers such as 12/2030/TLST-DS break at the hyphen. Keep them whole when that does not make the table longer.
+  const whole = longest((s) => Math.max(wordWidth(s), ...s.split(/\s+/)
+    .filter((t) => /\d/.test(t) && t.includes('/') && t.indexOf('/') < t.lastIndexOf('-')).map(textWidth)))
   let fitted = widths
   let fontSize = FONT_SIZES[0]
   for (fontSize of FONT_SIZES) {
     const scale = fontSize / 13
-    const mins = words.map((w) => w && w * scale + 7)
-    fitted = [...widths]
-    fitWords(fitted, mins, available)
-    let total = 0
-    rows.forEach((row, i) => {
-      let lines = 1
-      row.forEach((s, c) => {
-        const m = spans.get(i + ',' + c)
-        if (!s || (m && m.r1 > m.r0)) return
-        const width = m ? fitted.slice(c, m.c1 + 1).reduce((a, b) => a + b) : fitted[c]
-        lines = Math.max(lines, lineCount(s, (width - 6) / scale))
+    const layout = (sizes: number[]) => {
+      const mins = sizes.map((w) => w && w * scale + 7)
+      const columns = [...widths]
+      fitWords(columns, mins, available)
+      let total = 0
+      rows.forEach((row, i) => {
+        let lines = 1
+        row.forEach((s, c) => {
+          const m = spans.get(i + ',' + c)
+          if (!s || (m && m.r1 > m.r0)) return
+          const width = m ? columns.slice(c, m.c1 + 1).reduce((a, b) => a + b) : columns[c]
+          lines = Math.max(lines, lineCount(s, (width - 6) / scale))
+        })
+        total += lines * fontSize * 1.15 + 0.5
       })
-      total += lines * fontSize * 1.15 + 0.5
-    })
-    if (total <= MAX_PAGES * height && mins.reduce((a, b) => a + b) <= available) break
+      // Chrome repeats a heading only when it takes at most a quarter of the page.
+      const low = total <= height || headings.every(({ r0, r1 }) => rows.slice(r0, r1 + 1).every((row, i) => row.every((s, c) => {
+        const m = spans.get(r0 + i + ',' + c)
+        const width = columns.slice(c, (m?.c1 ?? c) + 1).reduce((a, b) => a + b)
+        return !s || (lineCount(s, (width - 6) / scale) * fontSize * 1.15) <= height * 0.22
+      })))
+      return { columns, total, fits: low && mins.reduce((a, b) => a + b) <= available }
+    }
+    let best = layout(words)
+    if (whole.some((w, c) => w > words[c])) {
+      const kept = layout(whole)
+      if (kept.fits && kept.total <= best.total) best = kept
+    }
+    fitted = best.columns
+    if (best.total <= MAX_PAGES * height && best.fits) break
   }
   return { widths: fitted, fontSize }
 }

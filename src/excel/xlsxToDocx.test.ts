@@ -93,11 +93,11 @@ it('spans bordered group rows, repeats only the real heading and keeps dates who
   expect(xml.match(/<w:tblHeader\/>/g)).toHaveLength(1)
   expect(xml.match(/<w:gridSpan w:val="3"\/>/g)).toHaveLength(1)
   expect(xml).toMatch(/<w:gridSpan w:val="3"\/><w:tcBorders>.*?<w:right .*?NHÓM MẪU SỐ MỘT/)
-  expect(xml.match(/<w:keepNext\/>/g)).toHaveLength(1)
+  expect(xml.match(/<w:tr>(?:(?!<\/w:tr>).)*<w:keepNext\/>/gs)).toHaveLength(2) // the heading and the group title
   expect(xml).toMatch(/<w:p><w:pPr><w:keepNext\/><w:spacing[^]*?NHÓM MẪU SỐ MỘT/)
   const widths = Array.from(xml.matchAll(/<w:gridCol w:w="(\d+)"/g), m => Number(m[1]) / 20)
   expect(widths[1]).toBeGreaterThan(8 * 6.5 + 2 * 3.6 + 5.7)
-  expect(widths.reduce((a, b) => a + b)).toBeCloseTo(728.5, 0)
+  expect(widths.reduce((a, b) => a + b)).toBeCloseTo(494.5, 0)
 })
 
 it('keeps size 13 for a normal sheet and shrinks long or crowded ones', async () => {
@@ -114,6 +114,125 @@ it('keeps size 13 for a normal sheet and shrinks long or crowded ones', async ()
   expect(sizes[2]).toEqual([9])
   expect(sizes[3][0]).toBeLessThan(13)
   expect(notes[0]).toMatch(/^Đã giảm cỡ chữ cho vừa: sheet "Hơi dài" cỡ \d+, "Rất dài" cỡ 9, "Nhiều cột" cỡ \d+\.$/)
+})
+
+it('drops columns outside the print area, says so, and keeps rows below it', async () => {
+  const wb = new ExcelJS.Workbook()
+  const ws = wb.addWorksheet('In')
+  ws.addRows([['Tên', 'Số', '', 'Kiểm tra'], ['Mây', 1, '', 'nháp'], ['Hồ sơ thêm sau', 2]])
+  ws.pageSetup.printArea = 'A1:B2'
+  const { xml, notes } = await convert(wb)
+  expect(xml).toContain('Hồ sơ thêm sau')
+  expect(xml).not.toMatch(/Kiểm tra|nháp/)
+  expect(notes).toEqual(['Đã bỏ cột nằm ngoài vùng in đặt trong Excel: sheet "In" cột D.'])
+  ws.getCell('F1').value = { formula: '1+1' }
+  expect((await convert(wb)).notes[0]).toContain('cột D, F.')
+  // An area without any text is out of date.
+  ws.pageSetup.printArea = 'H1:J9'
+  expect((await convert(wb)).xml).toContain('Kiểm tra')
+})
+
+it('names a sheet only when it has no title, numbers the pages and uses the Excel margins', async () => {
+  const wb = new ExcelJS.Workbook()
+  const ws = wb.addWorksheet('Tên riêng', { pageSetup: { margins: { left: 0.2, right: 1, top: 0.5, bottom: 0.5, header: 0, footer: 0 } } })
+  ws.addRows([['Mã', 'Tên'], [1, 'Mây']])
+  wb.addWorksheet('Trang tính2').addRows([['Mã', 'Tên'], [1, 'Mây']])
+  wb.addWorksheet('Có tiêu đề').addRows([['DANH SÁCH MẪU'], ['Mã', 'Tên'], [1, 'Mây']])
+  const { xml } = await convert(wb)
+  expect(xml).toContain('Tên riêng')
+  expect(xml).not.toMatch(/Trang tính2|Có tiêu đề/)
+  expect(xml).toContain('w:top="720" w:right="1440" w:bottom="720" w:left="567" w:header="360"')
+  expect(xml.match(/<w:headerReference/g)).toHaveLength(1)
+  expect(xml.match(/<w:titlePg\/>/g)).toHaveLength(1)
+})
+
+it('repeats the heading that starts with STT, not a bordered letterhead above it', async () => {
+  const wb = new ExcelJS.Workbook()
+  const ws = wb.addWorksheet('Phụ lục')
+  ws.addRows([['TÒA ÁN MẪU', '', 'Phụ lục 3'], ['STT', 'Mã', 'Tên'], [1, 'A1', 'Mây'], [2, 'A2', 'Gió']])
+  ws.eachRow(row => row.eachCell(cell => { cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' } } }))
+  const { tables, xml } = await convert(wb)
+  expect(tables).toHaveLength(2)
+  expect(tables[0]).not.toContain('<w:tblHeader/>')
+  expect(tables[1]).toMatch(/<w:tblHeader\/>.*?STT/s)
+  expect(xml).not.toContain('Phụ lục<')
+})
+
+it('spreads a wrapped title over blank cells and shrinks a heading too tall to repeat', async () => {
+  const wb = new ExcelJS.Workbook()
+  const ws = wb.addWorksheet('Phụ lục')
+  const long = 'Tòa án thụ lý hoặc ban hành trước đây theo địa giới huyện cũ, nay là khu vực mẫu'
+  ws.addRows([['BỘ TIÊU CHÍ MẪU ĐỐI VỚI CÔNG CHỨC VÀ NGƯỜI LAO ĐỘNG'], ['STT', long, ...Array(9).fill('Nội dung mẫu')], ...Array.from({ length: 60 }, (_, i) => [i + 1, 'A', ...Array(9).fill('Mây')])])
+  ws.getCell('A1').alignment = { wrapText: true }
+  ws.getColumn(1).width = 6
+  ws.getColumn(2).width = 6
+  for (let c = 3; c <= 11; c++) ws.getColumn(c).width = 14
+  ws.getRow(2).eachCell(cell => { cell.border = { bottom: { style: 'thin' } } })
+  const { tables, notes } = await convert(wb)
+  expect(tables[0]).toContain('<w:gridSpan w:val="11"/>')
+  expect(notes[0]).toContain('Đã giảm cỡ chữ cho vừa')
+})
+
+it('keeps every column when the print area has several ranges', async () => {
+  const wb = new ExcelJS.Workbook()
+  const ws = wb.addWorksheet('Hai vùng')
+  ws.addRows([['Mã', 'Tên', '', 'Ngày', 'Nơi'], [1, 'Mây', '', 'hôm nay', 'Huế']])
+  ws.pageSetup.printArea = 'A1:B2'
+  const zip = await JSZip.loadAsync(await wb.xlsx.writeBuffer())
+  const book = await zip.file('xl/workbook.xml')!.async('string')
+  zip.file('xl/workbook.xml', book.replace(/(\$A\$?1:\$B\$?2)/, "$1,'Hai vùng'!$D$1:$E$2"))
+  const { blob, notes } = await xlsxToDocx(await zip.generateAsync({ type: 'arraybuffer' }))
+  const xml = await (await JSZip.loadAsync(await blob.arrayBuffer())).file('word/document.xml')!.async('string')
+  expect(book).toContain('Print_Area')
+  expect(xml).toContain('Huế')
+  expect(notes).toEqual([])
+})
+
+it('does not take a data row that starts with TT for the heading', async () => {
+  const wb = new ExcelJS.Workbook()
+  wb.addWorksheet('Mã').addRows([['Mã', 'Tên'], ['VN', 'Mây'], ['TT', 'Gió'], ['US', 'Nắng'], ['LA', 'Mưa']])
+  const { tables } = await convert(wb)
+  expect(tables).toHaveLength(1)
+  expect(tables[0]).toMatch(/<w:tblHeader\/>.*?Mã.*?<\/w:tr>/s)
+})
+
+it('repeats an STT heading above codes, not the letterhead', async () => {
+  const wb = new ExcelJS.Workbook()
+  wb.addWorksheet('Mã').addRows([['Cơ quan mẫu', 'Phụ lục 1'], ['STT', 'Việc'], ['KV 1', 'Mây'], ['KV 2', 'Gió']])
+  const { tables } = await convert(wb)
+  expect(tables[0]).not.toContain('<w:tblHeader/>')
+  expect(tables[1]).toMatch(/<w:tblHeader\/>.*?STT.*?<\/w:tr>/s)
+})
+
+it('gives signatures no grid in a sheet without borders', async () => {
+  const wb = new ExcelJS.Workbook()
+  wb.addWorksheet('Ký').addRows([['Mã', 'Tên'], [1, 'Mây'], [2, 'Gió'], [], ['Người lập', 'Chánh án'], ['', '(ký tên)']])
+  const { tables } = await convert(wb)
+  expect(tables[0]).toContain('<w:tcBorders>')
+  expect(tables[1]).not.toMatch(/<w:tcBorders>|<w:tblHeader/)
+  expect(tables[0]!.split('<w:tr>').at(-1)).toContain('<w:keepNext/>')
+})
+
+it('keeps the signatures with the last row of the table', async () => {
+  const wb = new ExcelJS.Workbook()
+  const ws = wb.addWorksheet('Ký')
+  ws.addRows([['Mã', 'Tên'], [1, 'Mây'], [2, 'Gió'], [], ['Người lập', 'Chánh án'], ['', '(ký tên)']])
+  ws.getCell('A3').border = { bottom: { style: 'thin' } }
+  const { tables, xml } = await convert(wb)
+  expect(tables).toHaveLength(2)
+  const kept = tables.flatMap(t => t.match(/<w:tr>.*?<\/w:tr>/gs)!.map(row => row.includes('<w:keepNext/>')))
+  expect(kept).toEqual([true, false, true, true, false])
+  expect(xml).toContain('</w:tbl><w:p><w:pPr><w:keepNext/></w:pPr></w:p><w:tbl>')
+})
+
+it('sizes columns by content when every column has the same width', async () => {
+  const wb = new ExcelJS.Workbook()
+  const ws = wb.addWorksheet('Đều')
+  ws.addRows([['STT', 'Nội dung'], [1, 'Tranh chấp hợp đồng vay tài sản, yêu cầu trả nợ gốc và lãi'], [2, 'Khác']])
+  ws.columns.forEach(col => { col.width = 13 })
+  const { xml } = await convert(wb)
+  const [a, b] = Array.from(xml.matchAll(/<w:gridCol w:w="(\d+)"/g), m => Number(m[1]))
+  expect(b).toBeGreaterThan(a * 4)
 })
 
 it('rejects empty, corrupt and overly wide files', async () => {
