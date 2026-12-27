@@ -1,6 +1,6 @@
 import type { ReportInfo, Section } from '../docx/parseDocx'
 import type { OcrSummary, ReadOptions, ReadProgress } from '../extract'
-import { parsePdfLayout, type HLine, type PageLayout, type TextBox, type VLine } from './layout'
+import { isMixed, parsePdfLayout, type HLine, type PageLayout, type TextBox, type VLine } from './layout'
 import { areaCodes, normalizeOcrCellText } from './ocrImage'
 import { headLength, restoreHeadings } from './ocrHeadings'
 import type { OcrPageContext, OcrPageResult, OcrRenderablePage } from './ocrPdf'
@@ -684,10 +684,9 @@ async function parsePages(
     stage: 'parsing',
     detail: 'Đang dựng bảng…',
   } satisfies ReadProgress)
-  const mixed = !!ocr && ocr.pagesOcred < pages.length
-  const parsed = parsePdfLayout(pages, fileName, mixed)
+  const parsed = parsePdfLayout(pages, fileName)
   if (!ocr) return parsed
-  if (!mixed) normalizeOcrSections(parsed.sections)
+  if (!isMixed(pages)) normalizeOcrSections(parsed.sections)
   return { ...parsed, ocr }
 }
 

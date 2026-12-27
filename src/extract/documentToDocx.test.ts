@@ -6,6 +6,7 @@ import { itemsToDocx } from '../docx/writeDocx'
 import { pagesToItems } from '../pdf/layout'
 import { readPdfPages } from '../pdf/parsePdf'
 import { documentToDocx } from './documentToDocx'
+import { documentToMarkdown } from './documentToMarkdown'
 
 vi.mock('../pdf/parsePdf', () => ({ readPdfPages: vi.fn() }))
 
@@ -133,6 +134,17 @@ it('normalizes scans, keeps only table subheadings and rotates the first paper s
   expect(items[3]).toMatchObject({ kind: 't', rows: [['STT', ''], ['1', '']] })
   const xml = await (await JSZip.loadAsync(data)).file('word/document.xml')!.async('string')
   expect(xml).toContain('w:w="16000" w:h="12000" w:orient="landscape"')
+})
+
+it('repairs only the scanned pages of a file that also has typed ones', async () => {
+  const table = { hLines: [100, 130, 160].map(y => ({ y, x1: 40, x2: 440 })), vLines: [40, 140, 440].map(x => ({ x, y1: 100, y2: 160 })) }
+  const items = [box('kKV10 SIT', 60), box('Mã', 110, 30), box('Tên', 110, 30, 150), box('KVI2', 140, 30), box('A', 140, 30, 150)]
+  const pages = [{ ...page, ...table, items }, { ...page, ...table, items, fromOcr: true }]
+  vi.mocked(readPdfPages).mockResolvedValue({ pages, ocr: { pagesOcred: 1, avgConfidence: 92 } })
+  const word = JSON.stringify(await readDocxItems(await (await documentToDocx(file)).blob.arrayBuffer()))
+  const { markdown } = await documentToMarkdown(file)
+  vi.mocked(readPdfPages).mockReset()
+  for (const text of [word, markdown]) for (const s of ['kKV10 SIT', 'KVI2', 'KV10 STT', 'KV12']) expect(text.split(s)).toHaveLength(2)
 })
 
 it('rejects empty and unsupported files', async () => {

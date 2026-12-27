@@ -3,7 +3,7 @@ import { download } from '../download'
 import { readDocxItems, type Item } from '../docx/parseDocx'
 import { readXlsx, sheetsToXlsx } from '../excel/xlsx'
 import { acceptOf } from '../extract'
-import { pagesToItems } from '../pdf/layout'
+import { isMixed, pagesToItems } from '../pdf/layout'
 import { normalizeOcrCellText } from '../pdf/ocrImage'
 import { readPdfPages } from '../pdf/parsePdf'
 import { useTemplate } from '../report/useTemplate'
@@ -280,7 +280,7 @@ export function SearchTab({ initialFiles, onClear }: { initialFiles?: CollectedF
         })
         if (!mountedRef.current || runIdRef.current !== runId) break
         const rawItems = pagesToItems(pdfRes.pages)
-        const items = pdfRes.ocr ? normalizeItemsOcr(rawItems) : rawItems
+        const items = pdfRes.ocr && !isMixed(pdfRes.pages) ? normalizeItemsOcr(rawItems) : rawItems
         const indexed = indexFile({ path: target.path, kind: 'items', items }, target.id, target.order, template)
         updateEntries((prev) =>
           prev.map((e) => (e.id === target.id ? { ...e, status: 'done', indexed, pagesUnread: 0, error: undefined } : e)),

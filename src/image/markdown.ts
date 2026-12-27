@@ -20,14 +20,13 @@ const escapeCell = (raw: string): string =>
 const isTableEmpty = (rows: string[][]): boolean =>
   rows.every((row) => row.every((cell) => !cell?.trim()))
 
-function formatTable(rows: string[][], ocr: boolean): string | null {
+function formatTable(rows: string[][], fix: (s: string) => string): string | null {
   if (isTableEmpty(rows)) return null
   const cols = Math.max(0, ...rows.map((r) => r.length))
   if (cols === 0) return null
   const padRow = (row: string[]) => {
     const cells = Array.from({ length: cols }, (_, i) => {
-      const value = row[i] ?? ''
-      return escapeCell(ocr ? normalizeOcrCellText(value) : value)
+      return escapeCell(fix(row[i] ?? ''))
     })
     return '| ' + cells.join(' | ') + ' |'
   }
@@ -60,12 +59,15 @@ export function singleRowToText(item: Item): Item[] {
 }
 
 /** Convert extracted items into GFM Markdown while preserving OCR line breaks. */
-export function itemsToMarkdown(input: Item[], { ocr = true, paragraphs = false, choices = false }: {
+export function itemsToMarkdown(input: Item[], { ocr = true, repair = ocr, paragraphs = false, choices = false }: {
   ocr?: boolean
+  /** false: the scanned pages of a mixed file are repaired already */
+  repair?: boolean
   paragraphs?: boolean
   choices?: boolean
 } = {}): string {
   const items = ocr ? input.flatMap(singleRowToText) : input
+  const fix = repair ? normalizeOcrCellText : (s: string) => s
   const blocks: string[] = []
   let paraLines: string[] = []
 
@@ -89,21 +91,21 @@ export function itemsToMarkdown(input: Item[], { ocr = true, paragraphs = false,
         }
         if (list.length >= 2) {
           flushPara()
-          blocks.push(list.map(s => '- ' + escapeInline(normalizeOcrCellText(s))).join('\n'))
+          blocks.push(list.map(s => '- ' + escapeInline(fix(s))).join('\n'))
           i += list.length - 1
           continue
         }
       }
       if (paragraphs || !item.text.trim()) flushPara()
       for (const line of item.text.split(/\r?\n/)) {
-        const clean = (ocr ? normalizeOcrCellText(line) : line).trim()
+        const clean = fix(line).trim()
         if (clean) paraLines.push(escapeParagraphLine(clean))
       }
       continue
     }
 
     if (item.kind === 'h') {
-      const title = (ocr ? normalizeOcrCellText(item.h.title) : item.h.title).trim()
+      const title = fix(item.h.title).trim()
       if (!title) continue
       if (item.h.level <= 1) {
         flushPara()
@@ -118,7 +120,7 @@ export function itemsToMarkdown(input: Item[], { ocr = true, paragraphs = false,
       continue
     }
 
-    const md = formatTable(item.rows, ocr)
+    const md = formatTable(item.rows, fix)
     if (md) {
       flushPara()
       blocks.push(md)

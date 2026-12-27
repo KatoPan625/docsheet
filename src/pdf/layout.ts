@@ -959,7 +959,11 @@ export function repairRowNumbers(tables: Pick<TableCandidate, 'rows' | 'confs' |
   }
 }
 
-export function layoutPages(pages: PageLayout[], mixed = false) {
+/** Typed and scanned pages in one file: layoutPages repairs the text of the scanned ones, the rest must stay as typed. */
+export const isMixed = (pages: PageLayout[]) => pages.some((p) => p.fromOcr) && pages.some((p) => !p.fromOcr)
+
+export function layoutPages(pages: PageLayout[]) {
+  const mixed = isMixed(pages)
   let margins: { left: number; right: number; top: number; bottom: number } | undefined
   const pageTables: TableCandidate[][] = []
   const rawLines: TextLine[][] = []
@@ -1131,7 +1135,7 @@ export function layoutPages(pages: PageLayout[], mixed = false) {
 }
 
 /** Parse PDF page layouts into sections and report header info. */
-export function parsePdfLayout(pages: PageLayout[], fileName?: string, mixed = false): { sections: Section[]; info: ReportInfo } {
+export function parsePdfLayout(pages: PageLayout[], fileName?: string): { sections: Section[]; info: ReportInfo } {
   const hasText = pages.some((p) => p.items.some((i) => i.str.trim().length > 0))
   if (!hasText) {
     throw new Error(
@@ -1141,7 +1145,7 @@ export function parsePdfLayout(pages: PageLayout[], fileName?: string, mixed = f
     )
   }
 
-  const sections = buildSections(layoutPages(pages, mixed).items)
+  const sections = buildSections(layoutPages(pages).items)
   if (!sections.some((s) => s.tables.length > 0)) {
     throw new Error('Không tìm thấy bảng có kẻ khung trong PDF')
   }

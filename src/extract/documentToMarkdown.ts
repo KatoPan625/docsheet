@@ -1,6 +1,6 @@
 import { readDocxItems } from '../docx/parseDocx'
 import { itemsToMarkdown } from '../image/markdown'
-import { pagesToItems } from '../pdf/layout'
+import { isMixed, pagesToItems } from '../pdf/layout'
 import type { OcrSummary, ReadOptions } from './index'
 
 export async function documentToMarkdown(
@@ -16,7 +16,7 @@ export async function documentToMarkdown(
     const { readPdfPages } = await import('../pdf/parsePdf')
     const result = await readPdfPages(await file.arrayBuffer(), file.name, opts)
     ocr = result.ocr
-    markdown = itemsToMarkdown(pagesToItems(result.pages), { ocr: !!ocr })
+    markdown = itemsToMarkdown(pagesToItems(result.pages), { ocr: !!ocr, repair: !!ocr && !isMixed(result.pages) })
   } else {
     throw new Error(`${file.name}: chỉ hỗ trợ .docx và .pdf`)
   }
